@@ -1,0 +1,8 @@
+{
+  "persona": "First-time Android user",
+  "goal": "Find the default apps option without changing settings",
+  "steps": [
+    {"tap": {"label": "Apps"}},
+    {"expect": {"label": "Default apps"}}
+  ]
+}

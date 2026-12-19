@@ -1,0 +1,8 @@
+{
+  "persona": "First-time iPhone user",
+  "goal": "Find About without changing settings",
+  "steps": [
+    {"tap": {"id": "com.apple.settings.general"}},
+    {"expect": {"label": "About"}}
+  ]
+}

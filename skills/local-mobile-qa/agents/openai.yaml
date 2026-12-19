@@ -1,6 +1,0 @@
-interface:
-  display_name: "Local Mobile QA"
-  short_description: "Explore and replay iOS and Android UI tests locally"
-  default_prompt: "Use $local-mobile-qa to check a safe mobile flow, capture evidence, and report reproducible issues."
-policy:
-  allow_implicit_invocation: true

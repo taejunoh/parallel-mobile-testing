@@ -27,13 +27,15 @@ class InstallerTests(unittest.TestCase):
         return result.stderr
 
     def target(self, agent):
+        if agent == "antigravity":
+            return self.home / ".gemini/config/skills/parallel-mobile-testing"
         return self.home / f".{agent}" / "skills" / "parallel-mobile-testing"
 
     def test_all_and_check(self):
         self.install("--check", "all", status=1)
         self.assertFalse(list(self.home.iterdir()))
         self.install("all")
-        for agent in ("codex", "claude", "gemini", "grok"):
+        for agent in ("codex", "claude", "gemini", "grok", "antigravity"):
             target = self.target(agent)
             self.assertEqual((target / "SKILL.md").read_bytes(),
                              (ROOT / "skills/parallel-mobile-testing/SKILL.md").read_bytes())
@@ -41,6 +43,22 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse(list(target.rglob("__pycache__")))
         self.install("all", "--check")
         self.install("all")
+
+    def test_antigravity_and_gemini_are_independent(self):
+        self.install("antigravity")
+        skill = self.target("antigravity") / "SKILL.md"
+        self.assertTrue(skill.is_file())
+        self.assertFalse(self.target("gemini").exists())
+        self.install("--check", "antigravity")
+        skill.write_text("local edits")
+        self.install("antigravity", status=1)
+        self.install("all", status=1)
+        self.assertFalse(self.target("gemini").exists())
+        self.install("gemini")
+        self.install("--check", "gemini")
+        self.assertTrue((self.target("gemini") / "SKILL.md").is_file())
+        self.assertEqual(skill.read_text(), "local edits")
+        self.install("--check", "antigravity", status=1)
 
     def test_custom_roots(self):
         self.env.update(CODEX_HOME=str(self.home / "a"), CLAUDE_CONFIG_DIR=str(self.home / "b"))

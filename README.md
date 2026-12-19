@@ -27,8 +27,11 @@ python3 -B install.py --check codex
 | --- | --- | --- |
 | Codex | `codex` | `$parallel-mobile-testing` |
 | Claude Code | `claude` | `/parallel-mobile-testing` |
+| Antigravity CLI | `antigravity` | Ask for a parallel iOS and Android regression test |
 | Gemini CLI | `gemini` | Ask Gemini to use the parallel-mobile-testing skill |
 | Grok Build | `grok` | `/parallel-mobile-testing` |
+
+For Antigravity CLI, run `python3 -B install.py antigravity` and start a fresh `agy` session. The installer uses [Google’s global skills directory](https://antigravity.google/docs/skills/) at `~/.gemini/config/skills/`. Antigravity also reads `~/.gemini/skills/`, so if you already use the Gemini CLI installation, keep just one copy or ensure both match. In headless mode, allow access to the skill instructions and referenced files.
 
 > Use the `parallel-mobile-testing` skill to check whether a visitor can reach Help without signing in. Show me the plan before running it. Stop before submitting anything. If a check fails, show me the screen and the steps to reproduce it.
 
@@ -93,12 +96,24 @@ Invalid plans exit with code 2 before a run starts. A selector match cannot conf
 - iOS replaces text in native text and search fields. Android accepts ASCII letters, digits and spaces in an empty EditText.
 - Review every action. Use synthetic data and an offline build when possible. Apps can contact their own services, and captures may contain sensitive information. Keep reports out of Git.
 
+## Verification
+
+| Agent tested | Skill found | Natural language | iOS | Android |
+| --- | --- | --- | --- | --- |
+| Codex (desktop CLI 0.179.0-alpha.5.1) | Yes | Pass | Pass | Pass |
+| Claude Code 2.1.329 | Yes | Pass | Pass | Pass |
+| Antigravity CLI 1.5.28 | Yes | Pass | Pass | Pass |
+| Gemini CLI 0.73.0 | Yes | Blocked | Pass | Pass |
+| Grok Build 1.0.116 | Yes | Pass | Pass | Pass |
+
+**Natural language.** We asked each agent to find and read an installed skill for testing a trail-saving flow on both platforms, without naming the skill. A pass required reading the instructions and returning a valid parallel command. Antigravity needed read permission for the skill files in headless mode. [Gemini CLI rejected personal Google sign-in](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals) before the model could respond.
+
+**Device runs.** We ran the Python runner from each installation directly. The iOS 26.5 Simulator (WebDriverAgent 17.3.2) and Android 14 emulator (API 34) each opened Pine Ridge, saved it and verified it in Saved trails. These checks cover the local runner separately from agent selection. We did not test physical devices or unattended agent execution.
+
 ## Development
 
 ```sh
 PYTHONPATH=skills/parallel-mobile-testing/scripts python3 -B -m unittest discover -s tests
 ```
-
-Before the rename, we checked skill discovery in Codex CLI 0.142.5, Claude Code 2.1.329, Gemini CLI 0.73.0 and Grok Build 1.0.116. We tested the Python runner directly on iOS 26.5 with WebDriverAgent 17.3.2 and Android API 34. Automatic model selection and tool approvals can vary by host.
 
 The persona-based workflow was inspired by [mobile-agent-testers](https://github.com/pierridotite/mobile-agent-testers). This skill uses independent local drivers.

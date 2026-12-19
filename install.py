@@ -7,10 +7,12 @@ import shutil
 import sys
 
 SOURCE = Path(__file__).resolve().parent / "skills" / "parallel-mobile-testing"
-AGENTS = {"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "gemini": None, "grok": None}
+AGENTS = {"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "gemini": None, "grok": None, "antigravity": None}
 
 
 def destination(agent):
+    if agent == "antigravity":
+        return Path.home() / ".gemini" / "config" / "skills" / SOURCE.name
     variable = AGENTS[agent]
     custom = os.environ.get(variable) if variable else None
     root = Path(custom).expanduser() if custom else Path.home() / f".{agent}"

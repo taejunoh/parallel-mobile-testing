@@ -117,3 +117,7 @@ PYTHONPATH=skills/parallel-mobile-testing/scripts python3 -B -m unittest discove
 ```
 
 The persona-based workflow was inspired by [mobile-agent-testers](https://github.com/pierridotite/mobile-agent-testers). This skill uses independent local drivers.
+
+## License
+
+[MIT](LICENSE) © 2026 Taejun Oh

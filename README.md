@@ -2,9 +2,9 @@
 
 Run the same test on iOS and Android in parallel. Use a coding agent to explore your app, then replay the steps locally with Python and compare screenshots and results.
 
-[![Two devices save Pine Ridge and verify it appears in the saved list.](assets/demo.gif)](assets/demo.mp4)
+![Two devices save Pine Ridge and verify it appears in the saved list.](assets/demo.gif)
 
-[Watch the 20-second demo](assets/demo.mp4) · [Read the test plan](examples/save-trail.json) · [Set up a device](skills/parallel-mobile-testing/references/setup.md)
+[Download the 20-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Read the test plan](examples/save-trail.json) · [Set up a device](skills/parallel-mobile-testing/references/setup.md)
 
 Each device gets its own screenshots, UI tree and JSON report. Replay requires no model API key or cloud device account.
 

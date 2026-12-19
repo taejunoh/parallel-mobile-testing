@@ -210,6 +210,9 @@ class IOS:
         self._command(path + "/value", {"text": text})
 
     def close(self):
-        if self.session:
-            self._request("DELETE", f"/session/{self.session}")
-            self.session = None
+        sid, self.session = self.session, None
+        if not sid:
+            return
+        if self._request("GET", "/status").get("sessionId") != sid:
+            raise RuntimeError("Cannot verify WDA session ownership during cleanup")
+        self._request("DELETE", f"/session/{sid}")

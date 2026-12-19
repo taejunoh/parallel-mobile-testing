@@ -52,6 +52,13 @@ class AndroidActionTests(unittest.TestCase):
             return ("<hierarchy>" + self.dumps.pop(0) + "</hierarchy>").encode()
         return b""
 
+    def test_unready_emulator_blocks_launch(self):
+        self.adb.return_value = b"0"
+        self.adb.side_effect = None
+        with self.assertRaisesRegex(RuntimeError, "booting"):
+            self.driver.launch()
+        self.adb.assert_called_once_with("shell", "getprop", "sys.boot_completed")
+
     def inputs(self):
         return [c.args[2:] for c in self.adb.call_args_list if c.args[:2] == ("shell", "input")]
 

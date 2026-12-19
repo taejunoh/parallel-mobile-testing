@@ -77,7 +77,8 @@ class MatrixTests(unittest.TestCase):
     def test_concurrent_and_isolated(self, replay_mock, connect_mock):
         both_running = Barrier(2, timeout=5)
 
-        def act(driver, plan, folder, events):
+        def act(driver, plan, folder, events, *, include_ui_text):
+            self.assertFalse(include_ui_text)
             both_running.wait()
             return "PASS" if folder.name.endswith("ios") else "FAIL"
 

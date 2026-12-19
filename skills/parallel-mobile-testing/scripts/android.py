@@ -43,6 +43,8 @@ class Android:
             raise RuntimeError("Target app does not have window focus")
 
     def launch(self):
+        if self._adb("shell", "getprop", "sys.boot_completed").strip() != b"1":
+            raise RuntimeError("Android emulator has not finished booting")
         result = self._adb(
             "shell", "cmd", "package", "resolve-activity", "--brief",
             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",

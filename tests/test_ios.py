@@ -81,7 +81,7 @@ class IOSTests(unittest.TestCase):
     def test_foreground_loss_and_launch_cleanup(self):
         driver = IOS(UDID, APP, 8100)
         other = {"value": {"bundleId": "com.apple.springboard"}}
-        self.replies(STATUS, {"sessionId": SID, "value": {}}, other, {"value": None})
+        self.replies(STATUS, {"sessionId": SID, "value": {}}, other, dict(STATUS, sessionId=SID), {"value": None})
         with self.assertRaisesRegex(RuntimeError, "foreground"):
             driver.launch()
         self.assertEqual(self.conn.request.call_args.args[:2], ("DELETE", "/session/" + SID))
@@ -92,6 +92,19 @@ class IOSTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "foreground"):
             driver.tap(1, 2)
         self.assertEqual(self.conn.request.call_args.args[0], "GET")
+
+    def test_close_never_deletes_missing_or_replaced_session(self):
+        for status in (STATUS, {"value": {}}, dict(STATUS, sessionId=UDID)):
+            with self.subTest(status=status):
+                driver = IOS(UDID, APP, 8100)
+                driver.session = SID
+                self.conn.request.reset_mock()
+                self.replies(status)
+                with self.assertRaisesRegex(RuntimeError, "ownership"):
+                    driver.close()
+                driver.close()
+                self.conn.request.assert_called_once()
+                self.assertEqual(self.conn.request.call_args.args[:2], ("GET", "/status"))
 
     def test_session_snapshot_tap_close(self):
         driver = IOS(UDID, APP, 8100)
@@ -105,7 +118,7 @@ class IOSTests(unittest.TestCase):
         ok = {"value": None}
         self.replies(STATUS, {"sessionId": SID, "value": {}}, ACTIVE, ok,
                      ACTIVE, {"value": tree}, ACTIVE, {"value": base64.b64encode(png).decode()},
-                     ACTIVE, ACTIVE, ok, ok)
+                     ACTIVE, ACTIVE, ok, dict(STATUS, sessionId=SID), ok)
         driver.launch()
         self.assertEqual(driver.snapshot(), (png, [{"label": "Save", "id": "save", "x": 32, "y": 35}]))
         driver.tap(32, 35)
@@ -114,8 +127,8 @@ class IOSTests(unittest.TestCase):
         calls = self.conn.request.call_args_list
         self.assertEqual(json.loads(calls[1].args[2])["capabilities"]["alwaysMatch"],
                          {"bundleId": APP, "forceAppLaunch": False, "shouldTerminateApp": False})
-        self.assertEqual(calls[-2].args[:2], ("POST", f"/session/{SID}/wda/tap"))
-        self.assertEqual(json.loads(calls[-2].args[2]), {"x": 32, "y": 35})
+        self.assertEqual(calls[-3].args[:2], ("POST", f"/session/{SID}/wda/tap"))
+        self.assertEqual(json.loads(calls[-3].args[2]), {"x": 32, "y": 35})
         self.assertEqual(calls[-1].args[:2], ("DELETE", "/session/" + SID))
 
     def test_scroll_uses_window_points_and_content_direction(self):

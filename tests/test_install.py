@@ -27,7 +27,7 @@ class InstallerTests(unittest.TestCase):
         return result.stderr
 
     def target(self, agent):
-        return self.home / f".{agent}" / "skills" / "taptandem"
+        return self.home / f".{agent}" / "skills" / "parallel-mobile-testing"
 
     def test_all_and_check(self):
         self.install("--check", "all", status=1)
@@ -36,7 +36,7 @@ class InstallerTests(unittest.TestCase):
         for agent in ("codex", "claude", "gemini", "grok"):
             target = self.target(agent)
             self.assertEqual((target / "SKILL.md").read_bytes(),
-                             (ROOT / "skills/taptandem/SKILL.md").read_bytes())
+                             (ROOT / "skills/parallel-mobile-testing/SKILL.md").read_bytes())
             self.assertTrue((target / "scripts/qa.py").is_file())
             self.assertFalse(list(target.rglob("__pycache__")))
         self.install("all", "--check")
@@ -47,7 +47,7 @@ class InstallerTests(unittest.TestCase):
         self.install("codex", "claude")
         self.assertEqual(set(self.home.iterdir()), {self.home / "a", self.home / "b"})
         for name in ("a", "b"):
-            self.assertTrue((self.home / name / "skills/taptandem/SKILL.md").is_file())
+            self.assertTrue((self.home / name / "skills/parallel-mobile-testing/SKILL.md").is_file())
 
     def test_conflict_prevents_all_writes(self):
         self.install("grok")

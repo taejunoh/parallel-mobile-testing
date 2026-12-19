@@ -1,9 +1,9 @@
 ---
-name: taptandem
+name: parallel-mobile-testing
 description: Explore, reproduce and regression-test mobile app flows on local iOS Simulators with XCUITest and WebDriverAgent or Android emulators with ADB and UI Automator. Use for scrolling, text entry, parallel device tests, persona-based mobile QA, broken navigation, layout, localization and accessibility checks.
 ---
 
-# TapTandem
+# Parallel Mobile Testing
 
 Use the current conversation for reasoning. The Python runner checks exact selectors on one device or a local device matrix. Never create model API calls, CI jobs, device farm sessions or paid services for this workflow. Ordinary agent usage still applies. Use synthetic data. The app itself may contact a backend. Use an offline fixture or local test build for a zero-spend run.
 
@@ -16,7 +16,7 @@ Use the current conversation for reasoning. The Python runner checks exact selec
 
 ## Observe, act and verify
 
-Set S to the absolute directory containing this SKILL.md. Run from the target project's trusted local workspace, with Python 3.10+. Use the actual path of the loaded skill. Under the standard user installation, set S to ~/.codex/skills/taptandem, ~/.claude/skills/taptandem, ~/.gemini/skills/taptandem or ~/.grok/skills/taptandem for the current host. Do not assume another agent is installed. When the skill is linked or a custom home is in use, follow the resolved file location.
+Set S to the absolute directory containing this SKILL.md. Run from the target project's trusted local workspace, with Python 3.10+. Use the actual path of the loaded skill. Under the standard user installation, set S to ~/.codex/skills/parallel-mobile-testing, ~/.claude/skills/parallel-mobile-testing, ~/.gemini/skills/parallel-mobile-testing or ~/.grok/skills/parallel-mobile-testing for the current host. Do not assume another agent is installed. When the skill is linked or a custom home is in use, follow the resolved file location.
 
 ```sh
 test -f "$S/scripts/qa.py" || exit 2
@@ -33,7 +33,7 @@ Choose only the matching command. Inspection activates the app and writes 00.png
 
 ## Report and clean up
 
-Each valid invocation prints its private run directory under ~/Developer/LocalArtifacts/taptandem. A numbered PNG and JSON show the state before an action or at an assertion. Exit 0 means INSPECTED or PASS, 1 means FAIL and 2 means BLOCKED. A passing selector check does not establish visual quality or screen reader behavior.
+Each valid invocation prints its private run directory under ~/Developer/LocalArtifacts/parallel-mobile-testing. A numbered PNG and JSON show the state before an action or at an assertion. Exit 0 means INSPECTED or PASS, 1 means FAIL and 2 means BLOCKED. A passing selector check does not establish visual quality or screen reader behavior.
 
 Report build, device, OS, persona, start state, steps, expected vs observed results, severity, reproducibility and evidence paths. Separate verified findings, blocked checks and untested platforms. Screenshots and labels can contain sensitive data. Keep them local, never commit them, and share only reviewed, redacted evidence.
 

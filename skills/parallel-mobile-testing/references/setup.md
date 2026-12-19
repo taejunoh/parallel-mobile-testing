@@ -34,7 +34,7 @@ xcrun simctl list devices booted
 Set UDID to the chosen UUID and WDA_PROJECT to the absolute path of WebDriverAgent.xcodeproj in a non-synced location. If the chosen simulator is shut down, boot it with `xcrun simctl boot "$UDID"`. Wait for boot and confirm port 8100 is free. Start the runner in its own terminal.
 
 ```sh
-ROOT="$HOME/Developer/LocalArtifacts/taptandem"
+ROOT="$HOME/Developer/LocalArtifacts/parallel-mobile-testing"
 mkdir -p "$ROOT"
 DD=$(mktemp -d "$ROOT/wda.XXXXXXXX")
 USE_PORT=8100 xcodebuild test -project "$WDA_PROJECT" -scheme WebDriverAgentRunner \

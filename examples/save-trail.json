@@ -1,0 +1,12 @@
+{
+  "persona": "Weekend hiker",
+  "goal": "Save Pine Ridge and find it in the saved list",
+  "steps": [
+    {"tap": {"label": "View trail"}},
+    {"tap": {"label": "Save trail"}},
+    {"expect": {"label": "Trail saved"}},
+    {"tap": {"label": "View saved"}},
+    {"expect": {"label": "Saved trails"}},
+    {"expect": {"label": "Pine Ridge"}}
+  ]
+}

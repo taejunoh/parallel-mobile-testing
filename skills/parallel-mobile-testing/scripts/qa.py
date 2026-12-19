@@ -126,7 +126,7 @@ def exclusive(root, device):
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RuntimeError("Another taptandem run owns this device") from None
+            raise RuntimeError("Another parallel-mobile-testing run owns this device") from None
         yield
 
 
@@ -274,7 +274,7 @@ def main():
     multi.add_argument("--jobs", type=int, choices=range(1, 9), default=2)
     args = parser.parse_args()
     os.umask(0o077)
-    root = (Path.home() / "Developer/LocalArtifacts/taptandem").resolve()
+    root = (Path.home() / "Developer/LocalArtifacts/parallel-mobile-testing").resolve()
     if any(
         p in root.parts
         for p in ("Documents", "Desktop", "Mobile Documents", "CloudStorage")

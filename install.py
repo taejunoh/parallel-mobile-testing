@@ -1,4 +1,4 @@
-"""Install the bundled TapTandem skill without replacing existing files."""
+"""Install the bundled Parallel Mobile Testing skill without replacing existing files."""
 
 import argparse
 import os
@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import sys
 
-SOURCE = Path(__file__).resolve().parent / "skills" / "taptandem"
+SOURCE = Path(__file__).resolve().parent / "skills" / "parallel-mobile-testing"
 AGENTS = {"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "gemini": None, "grok": None}
 
 

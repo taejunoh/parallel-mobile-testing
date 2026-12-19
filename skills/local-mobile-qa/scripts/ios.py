@@ -17,20 +17,34 @@ def _run(*args):
         raise RuntimeError(f"Simulator verification failed ({args[0]})") from None
 
 
-def _nodes(node):
+_EDITABLE = ("TextField", "SearchField")
+_TRUE = ("1", "true", True)
+_ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
+
+
+def _visible_nodes(node):
     if node["type"].endswith("SecureTextField"):
         return
-    if node.get("isVisible") in ("1", "true", True):
+    if node.get("isVisible") in _TRUE:
         rect = node["rect"]
         if rect["width"] > 0 and rect["height"] > 0:
-            yield {
-                "label": str(node.get("label") or ""),
-                "id": str(node.get("rawIdentifier") or ""),
-                "x": int(rect["x"] + rect["width"] / 2),
-                "y": int(rect["y"] + rect["height"] / 2),
-            }
+            yield node
     for child in node.get("children", []):
-        yield from _nodes(child)
+        yield from _visible_nodes(child)
+
+
+def _nodes(tree):
+    for node in _visible_nodes(tree):
+        rect = node["rect"]
+        result = {
+            "label": str(node.get("label") or ""),
+            "id": str(node.get("rawIdentifier") or ""),
+            "x": int(rect["x"] + rect["width"] / 2),
+            "y": int(rect["y"] + rect["height"] / 2),
+        }
+        if node["type"].removeprefix("XCUIElementType") in _EDITABLE:
+            result["value"] = str(node.get("value") or "")
+        yield result
 
 
 class IOS:
@@ -136,6 +150,64 @@ class IOS:
             raise RuntimeError("Expected non-negative integer coordinates")
         self._foreground()
         self._command("/wda/tap", {"x": x, "y": y})
+
+    def scroll(self, direction):
+        if direction not in ("up", "down"):
+            raise RuntimeError("Invalid scroll direction")
+        self._foreground()
+        size = self._command("/window/size")
+        if not isinstance(size, dict) or any(
+            type(size.get(k)) not in (int, float) or not 4 <= size[k] <= 100000
+            for k in ("width", "height")
+        ):
+            raise RuntimeError("Invalid WDA window size")
+        x = int(size["width"] / 2)
+        top, bottom = int(size["height"] / 4), int(size["height"] * 3 / 4)
+        start, end = (bottom, top) if direction == "down" else (top, bottom)
+        self._foreground()
+        self._command("/wda/dragfromtoforduration", {
+            "fromX": x, "fromY": start, "toX": x, "toY": end, "duration": 0.1,
+        })
+
+    def enter_text(self, field, value, text):
+        if (field not in ("id", "label") or not isinstance(value, str) or not value.strip()
+                or not isinstance(text, str) or not text or not text.isprintable()):
+            raise RuntimeError("Expected a selector and printable single-line text")
+        self._foreground()
+        key = "rawIdentifier" if field == "id" else "label"
+        try:
+            matches = [n for n in _visible_nodes(self._command("/source?format=json"))
+                       if n.get(key) == value]
+            if len(matches) != 1 or matches[0].get("isEnabled") not in _TRUE:
+                raise RuntimeError("Expected one visible enabled input")
+            kind = matches[0]["type"].removeprefix("XCUIElementType")
+            rect = matches[0]["rect"]
+            if kind not in _EDITABLE or any(type(rect[k]) is not int for k in
+                                            ("x", "y", "width", "height")):
+                raise RuntimeError("Expected a native text or search field")
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+            raise RuntimeError("Invalid WDA hierarchy") from None
+
+        # WDA's id lookup falls back to the label. Bind the raw match by geometry
+        # and recheck its accessible name without interpolating user input in XPath.
+        geometry = " and ".join(f"@{k}={rect[k]}" for k in ("x", "y", "width", "height"))
+        elements = self._command("/elements", {
+            "using": "xpath",
+            "value": f"//XCUIElementType{kind}[@visible='true' and @enabled='true' and {geometry}]",
+        })
+        if not isinstance(elements, list) or len(elements) != 1 or not isinstance(elements[0], dict):
+            raise RuntimeError("Cannot uniquely resolve input")
+        uid = elements[0].get(_ELEMENT)
+        if not isinstance(uid, str) or not _UUID.fullmatch(uid):
+            raise RuntimeError("Invalid WDA element identifier")
+        path = f"/element/{uid}"
+        attr = "name" if field == "id" else "label"
+        if self._command(f"{path}/attribute/{attr}") != value:
+            raise RuntimeError("Input changed before typing")
+        self._foreground()
+        self._command(path + "/clear", {})
+        self._foreground()
+        self._command(path + "/value", {"text": text})
 
     def close(self):
         if self.session:

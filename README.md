@@ -1,6 +1,6 @@
 # Local Mobile QA
 
-A Codex skill for exploring mobile app flows and replaying them on a local iOS Simulator or Android emulator. Start with a user goal, inspect the screen, then save a short sequence of taps and visible expectations. Each run preserves a local screenshot, UI nodes and a JSON report.
+Explore mobile flows with a Codex skill and replay them across local iOS Simulators and Android emulators. The standalone Python CLI also runs directly from a terminal or another agent with shell access. Start with a user goal, inspect the screen, then save a short sequence of taps and visible expectations. Each run preserves a local screenshot, UI nodes and a JSON report.
 
 > Use $local-mobile-qa to check whether a first-time visitor can reach the help screen without signing in. Stop before submitting anything. Save a reproducible plan and show the failing screen if the route breaks.
 
@@ -37,9 +37,19 @@ The first command opens the app and inspects its current screen. The second runs
 }
 ```
 
-Plans use exact IDs or labels on visible controls. Return codes are 0 for inspection or pass, 1 for an unmet expectation and 2 for blocked execution. Use the run's report.json to distinguish inspection from a test. Check the screenshots separately. No text entry, scrolling, automatic locale changes, physical devices or unattended agent fleet in this release.
+Plans use exact IDs or labels on visible controls. Return codes are 0 for inspection or pass, 1 for an unmet expectation and 2 for blocked execution. Use the run's report.json to distinguish inspection from a test. Check the screenshots separately. Physical devices and automatic locale changes are outside this release.
 
 The runner uses the Python standard library, with no model API key, CI account or cloud device service. Codex usage and any network activity by the tested app remain separate. Use test data. Captures under ~/Developer/LocalArtifacts/local-mobile-qa may contain private content. Review every plan before execution, since taps can change app state.
+
+## Parallel testing
+
+[Plan syntax and parallel examples](skills/local-mobile-qa/references/parallel.md) cover vertical scrolling, text entry and per-device reports. iOS replaces a native text or search field. Android requires an empty EditText and accepts ASCII letters, digits and spaces. Use synthetic data only.
+
+```sh
+python3 -B "$S/scripts/qa.py" parallel --matrix "$MATRIX" --jobs 2
+```
+
+The two-device flow was exercised on an iPhone 16 simulator running iOS 26.5 and a Pixel 6 emulator running Android API 34. Separate offline fixture apps showed a field after scrolling, returned to the first row, and displayed the typed value after scrolling again. Both devices ran concurrently. These checks cover the runner and fixture flows. Recheck selectors and behavior on each app.
 
 ## Development
 

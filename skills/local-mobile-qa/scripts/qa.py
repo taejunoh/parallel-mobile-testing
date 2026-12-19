@@ -1,15 +1,19 @@
 """Replay a reviewed scenario against one local simulator. Python 3.10+."""
+
 import argparse
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import fcntl
 import json
 import os
 from pathlib import Path
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 
 
-def validate(plan):
+def validate(plan, platform=None):
     if not isinstance(plan, dict) or set(plan) != {"persona", "goal", "steps"}:
         raise ValueError("Expected persona, goal and steps")
     for key in ("persona", "goal"):
@@ -22,10 +26,34 @@ def validate(plan):
         if not isinstance(step, dict) or len(step) != 1:
             raise ValueError("Provide one operation per step")
         op, query = next(iter(step.items()))
-        if op not in ("tap", "expect") or not isinstance(query, dict) or len(query) != 1:
-            raise ValueError("Use tap or expect with one selector")
+        if op == "scroll":
+            if query not in ("down", "up"):
+                raise ValueError("Scroll down or up")
+            continue
+        if op == "input":
+            if not isinstance(query, dict) or set(query) != {"target", "text"}:
+                raise ValueError("Input needs target and text")
+            text = query["text"]
+            if (
+                not isinstance(text, str)
+                or not text.strip()
+                or len(text) > 128
+                or not text.isprintable()
+            ):
+                raise ValueError("Use 1-128 printable characters of synthetic text")
+            if platform == "android" and not re.fullmatch("[a-zA-Z0-9 ]+", text):
+                raise ValueError("Android accepts ASCII letters, digits and spaces")
+            query = query["target"]
+        elif op not in ("tap", "expect"):
+            raise ValueError("Unknown operation")
+        if not isinstance(query, dict) or len(query) != 1:
+            raise ValueError("Provide a single selector")
         field, value = next(iter(query.items()))
-        if field not in ("label", "id") or not isinstance(value, str) or not value.strip():
+        if (
+            field not in ("label", "id")
+            or not isinstance(value, str)
+            or not value.strip()
+        ):
             raise ValueError("Select an exact, nonempty label or id")
     if "expect" not in steps[-1]:
         raise ValueError("Finish with a visible expectation")
@@ -34,7 +62,9 @@ def validate(plan):
 def capture(driver, folder, index):
     png, nodes = driver.snapshot()
     (folder / f"{index:02}.png").write_bytes(png)
-    (folder / f"{index:02}.json").write_text(json.dumps(nodes, ensure_ascii=False, indent=2))
+    (folder / f"{index:02}.json").write_text(
+        json.dumps(nodes, ensure_ascii=False, indent=2)
+    )
     return nodes
 
 
@@ -44,9 +74,24 @@ def replay(driver, plan, folder, events, wait=6):
         return "INSPECTED"
     for index, step in enumerate(plan["steps"], 1):
         op, query = next(iter(step.items()))
+        event = {"step": index, **step, "result": "BLOCKED"}
+        events.append(event)
+        if op == "scroll":
+            capture(driver, folder, index)
+            driver.scroll(query)
+            time.sleep(0.8)
+            event["result"] = "SCROLLED"
+            continue
+        if op == "input":
+            field, value = next(iter(query["target"].items()))
+            event["input"] = {"target": query["target"]}
+            capture(driver, folder, index)
+            driver.enter_text(field, value, query["text"])
+            event["result"] = "ENTERED"
+            time.sleep(0.6)
+            continue
         field, value = next(iter(query.items()))
         deadline = time.monotonic() + wait
-        events.append({"step": index, **step, "result": "BLOCKED"})
         while True:
             nodes = capture(driver, folder, index)
             hits = [node for node in nodes if node.get(field) == value]
@@ -55,7 +100,9 @@ def replay(driver, plan, folder, events, wait=6):
             time.sleep(0.4)
         if not hits:
             if not nodes:
-                raise RuntimeError("No readable nodes. Check the driver and foreground app.")
+                raise RuntimeError(
+                    "No readable nodes. Check the driver and foreground app."
+                )
             if op == "expect":
                 events[-1]["result"] = "FAIL"
                 return "FAIL"
@@ -73,6 +120,7 @@ def replay(driver, plan, folder, events, wait=6):
 @contextmanager
 def exclusive(root, device):
     import hashlib
+
     lock = root / (hashlib.sha256(device.lower().encode()).hexdigest() + ".lock")
     with lock.open("a") as handle:
         try:
@@ -82,50 +130,176 @@ def exclusive(root, device):
         yield
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("platform", choices=["android", "ios"])
-    parser.add_argument("--device", required=True, help="Simulator UDID or emulator-N")
-    parser.add_argument("--app", required=True, help="Bundle ID or package")
-    parser.add_argument("--port", type=int, default=8100, help="Local WDA port")
-    parser.add_argument("--plan", type=Path, help="Reviewed JSON. Omit for inspection only.")
-    args = parser.parse_args()
-    os.umask(0o077)
-    root = (Path.home() / "Developer/LocalArtifacts/local-mobile-qa").resolve()
-    if any(p in root.parts for p in ("Documents", "Desktop", "Mobile Documents", "CloudStorage")):
-        parser.error("Choose a local, non-synced Developer directory")
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
+def timestamp():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def read_job(raw, base, require_plan=True):
+    if not isinstance(raw, dict) or set(raw) - {
+        "platform",
+        "device",
+        "app",
+        "plan",
+        "port",
+    }:
+        raise ValueError("Unexpected job fields")
+    platform = raw.get("platform")
+    device = raw.get("device")
+    app = raw.get("app")
+    if platform not in ("android", "ios"):
+        raise ValueError("Select android or ios")
+    if platform == "android":
+        device_pattern = r"emulator-[1-9][0-9]*"
+        app_pattern = r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+"
+    else:
+        device_pattern = r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"
+        app_pattern = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
+    if not isinstance(device, str) or not re.fullmatch(device_pattern, device):
+        raise ValueError("Invalid emulator serial or simulator UUID")
+    if not isinstance(app, str) or not re.fullmatch(app_pattern, app):
+        raise ValueError("Invalid app ID")
+    port = raw.get("port", 8100)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Invalid WDA port")
+    plan = None
+    if require_plan or "plan" in raw:
+        if not isinstance(raw.get("plan"), str) or not raw["plan"]:
+            raise ValueError("Each job requires a plan file")
+        source = base / raw["plan"]
+        if not source.is_file():
+            raise ValueError("Plan must be a regular file")
+        plan = json.loads(source.read_text(encoding="utf-8"))
+        validate(plan, platform)
+    return dict(platform=platform, device=device, app=app, port=port, plan=plan)
+
+
+def read_matrix(path):
+    runs = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(runs, list) or not runs:
+        raise ValueError("Supply a nonempty JSON array of jobs")
+    jobs = [read_job(row, path.parent) for row in runs]
+    devices = [j["device"].lower() for j in jobs]
+    ports = [j["port"] for j in jobs if j["platform"] == "ios"]
+    if len(set(devices)) != len(devices) or len(set(ports)) != len(ports):
+        raise ValueError("Jobs require distinct devices and distinct WDA ports")
+    return jobs
+
+
+def connect(job):
+    if job["platform"] == "ios":
+        from ios import IOS
+
+        return IOS(job["device"], job["app"], job["port"])
+    from android import Android
+
+    return Android(job["device"], job["app"])
+
+
+def run_job(job, folder, root):
     events = []
-    report = dict(platform=args.platform, device=args.device, app=args.app,
-                  utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                  status="BLOCKED", events=events)
+    plan = job["plan"]
+    report = {k: job[k] for k in ("platform", "device", "app")}
+    report.update(utc=timestamp(), status="BLOCKED", events=events)
     try:
-        plan = None
-        if args.plan:
-            plan = json.loads(args.plan.read_text())
-            validate(plan)
+        if plan:
             report.update(persona=plan["persona"], goal=plan["goal"])
-            (folder / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False))
-        with exclusive(root, args.device):
-            if args.platform == "ios":
-                from ios import IOS
-                driver = IOS(args.device, args.app, args.port)
-            else:
-                from android import Android
-                driver = Android(args.device, args.app)
+            (folder / "plan.json").write_text(
+                json.dumps(plan, indent=2, ensure_ascii=False)
+            )
+        with ExitStack() as stack:
+            stack.enter_context(exclusive(root, job["device"]))
+            if job["platform"] == "ios":
+                stack.enter_context(exclusive(root, f"wda:{job['port']}"))
+            driver = connect(job)
             try:
                 driver.launch()
+                report["actions_started"] = timestamp()
                 status = replay(driver, plan, folder, events)
+                report["actions_finished"] = timestamp()
             finally:
                 if hasattr(driver, "close"):
                     driver.close()
             report["status"] = status
-    except (ValueError, RuntimeError, OSError, TimeoutError) as exc:
+    except (RuntimeError, OSError, ValueError) as exc:
         report["error"] = str(exc)
+    except Exception as exc:
+        report["error"] = f"Unexpected driver failure ({type(exc).__name__})"
     finally:
-        (folder / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
-        print(report["status"], folder, report.get("error", ""))
+        report["finished"] = timestamp()
+        (folder / "report.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2)
+        )
+    return report
+
+
+def parallel(jobs, workers, folder, root):
+    paths = [folder / f"{i:02}-{job['platform']}" for i, job in enumerate(jobs, 1)]
+    for path in paths:
+        path.mkdir(mode=0o700)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = [pool.submit(run_job, j, path, root) for j, path in zip(jobs, paths)]
+        rows = []
+        for future, path in zip(pending, paths):
+            report = future.result()
+            rows.append(
+                dict(
+                    report=path.name + "/report.json",
+                    **{
+                        k: v
+                        for k, v in report.items()
+                        if k not in ("events", "persona", "goal")
+                    },
+                )
+            )
+    states = {row["status"] for row in rows}
+    status = (
+        "BLOCKED" if "BLOCKED" in states else "FAIL" if "FAIL" in states else "PASS"
+    )
+    result = dict(status=status, runs=rows)
+    (folder / "report.json").write_text(json.dumps(result, indent=2))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="platform", required=True)
+    for platform in ("android", "ios"):
+        sub = commands.add_parser(platform)
+        sub.add_argument("--device", required=True)
+        sub.add_argument("--app", required=True)
+        sub.add_argument("--port", type=int, default=8100, help="Local WDA port")
+        sub.add_argument("--plan", help="Reviewed JSON. Omit for inspection.")
+    multi = commands.add_parser("parallel", help="Run independent reviewed plans")
+    multi.add_argument("--matrix", type=Path, required=True)
+    multi.add_argument("--jobs", type=int, choices=range(1, 9), default=2)
+    args = parser.parse_args()
+    os.umask(0o077)
+    root = (Path.home() / "Developer/LocalArtifacts/local-mobile-qa").resolve()
+    if any(
+        p in root.parts
+        for p in ("Documents", "Desktop", "Mobile Documents", "CloudStorage")
+    ):
+        parser.error("Choose a local, non-synced Developer directory")
+    try:
+        if args.platform == "parallel":
+            jobs = read_matrix(args.matrix)
+        else:
+            job = read_job(
+                {k: v for k, v in vars(args).items() if v is not None},
+                Path.cwd(),
+                False,
+            )
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
+    if args.platform == "parallel":
+        report = parallel(jobs, args.jobs, folder, root)
+        for row in report["runs"]:
+            print(row["platform"], row["status"], row["report"], row.get("error", ""))
+    else:
+        report = run_job(job, folder, root)
+    print(report["status"], folder, report.get("error", ""))
     return {"FAIL": 1, "BLOCKED": 2}.get(report["status"], 0)
 
 

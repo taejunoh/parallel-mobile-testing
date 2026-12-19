@@ -56,7 +56,7 @@ class Android:
             raise RuntimeError("Activity launch failed")
         self._foreground()
 
-    def snapshot(self):
+    def _nodes(self):
         self._foreground()
         path = f"/data/local/tmp/qa-{uuid.uuid4().hex}.xml"
         try:
@@ -72,7 +72,7 @@ class Android:
             raise RuntimeError("Missing UI Automator hierarchy")
         nodes = []
         for node in root.iter("node"):
-            if node.get("package") != self.app or node.get("password") == "true":
+            if node.get("package") != self.app or node.get("visible-to-user") == "false":
                 continue
             bounds = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
             if not bounds:
@@ -80,17 +80,72 @@ class Android:
             left, top, right, bottom = map(int, bounds.groups())
             if right <= left or bottom <= top:
                 continue
-            nodes.append({
+            nodes.append((node, {
                 "label": node.get("text") or node.get("content-desc", ""),
                 "id": node.get("resource-id", ""),
                 "x": (left + right) // 2, "y": (top + bottom) // 2,
-            })
+            }))
+        return nodes
+
+    def _screenshot(self):
         self._foreground()
         png = self._adb("exec-out", "screencap", "-p")
         self._foreground()
         if not png.startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("Invalid Android screenshot")
-        return png, nodes
+        return png
+
+    def snapshot(self):
+        nodes = [info for node, info in self._nodes() if node.get("password") != "true"]
+        return self._screenshot(), nodes
+
+    def _dimensions(self):
+        png = self._screenshot()
+        if len(png) < 24 or png[12:16] != b"IHDR":
+            raise RuntimeError("Missing Android screenshot dimensions")
+        width = int.from_bytes(png[16:20], "big")
+        height = int.from_bytes(png[20:24], "big")
+        if min(width, height) < 4:
+            raise RuntimeError("Invalid Android screenshot dimensions")
+        return width, height
+
+    def scroll(self, direction):
+        if direction not in ("down", "up"):
+            raise RuntimeError("Expected down or up")
+        width, height = self._dimensions()
+        x = str(width // 2)
+        start, end = str(height * 3 // 4), str(height // 4)
+        if direction == "up":
+            start, end = end, start
+        self._foreground()
+        self._adb("shell", "input", "swipe", x, start, x, end, "350")
+
+    def _edit_target(self, field, value):
+        hits = [(node, info) for node, info in self._nodes() if info[field] == value]
+        if len(hits) != 1:
+            raise RuntimeError("Expected one visible input target")
+        node, info = hits[0]
+        if (node.get("class") != "android.widget.EditText" or node.get("enabled") != "true"
+                or node.get("password") != "false" or node.get("text") != ""):
+            raise RuntimeError("Expected an empty, enabled, non-password EditText")
+        width, height = self._dimensions()
+        if not (0 <= info["x"] < width and 0 <= info["y"] < height):
+            raise RuntimeError("Input target is off screen")
+        return node, info
+
+    def enter_text(self, field, value, text):
+        if field not in ("id", "label") or not isinstance(value, str) or not value.strip():
+            raise RuntimeError("Expected an exact nonempty id or label")
+        if not isinstance(text, str) or not re.fullmatch(r"[a-zA-Z0-9 ]+", text):
+            raise RuntimeError("Android input supports ASCII letters, digits and spaces only")
+        node, info = self._edit_target(field, value)
+        if node.get("focused") != "true":
+            self.tap(info["x"], info["y"])
+            node, current = self._edit_target(field, value)
+            if node.get("focused") != "true" or current["id"] != info["id"]:
+                raise RuntimeError("Cannot verify input target focus")
+        self._foreground()
+        self._adb("shell", "input", "text", text.replace(" ", "%s"))
 
     def tap(self, x, y):
         if any(type(value) is not int or value < 0 for value in (x, y)):

@@ -117,3 +117,95 @@ class IOSTests(unittest.TestCase):
         self.assertEqual(calls[-2].args[:2], ("POST", f"/session/{SID}/wda/tap"))
         self.assertEqual(json.loads(calls[-2].args[2]), {"x": 32, "y": 35})
         self.assertEqual(calls[-1].args[:2], ("DELETE", "/session/" + SID))
+
+    def test_scroll_uses_window_points_and_content_direction(self):
+        driver = IOS(UDID, APP, 8100)
+        driver.session = SID
+        for direction, start, end in (("down", 600, 200), ("up", 200, 600)):
+            self.replies(ACTIVE, {"value": {"width": 390, "height": 800}}, ACTIVE, {"value": None})
+            driver.scroll(direction)
+            calls = self.conn.request.call_args_list
+            self.assertEqual(calls[-3].args[:2], ("GET", f"/session/{SID}/window/size"))
+            self.assertEqual(calls[-1].args[:2], ("POST", f"/session/{SID}/wda/dragfromtoforduration"))
+            self.assertEqual(json.loads(calls[-1].args[2]), {
+                "fromX": 195, "fromY": start, "toX": 195, "toY": end, "duration": 0.1,
+            })
+        with self.assertRaises(RuntimeError):
+            driver.scroll("left")
+        self.replies(ACTIVE, {"value": {"width": 0, "height": 100}})
+        with self.assertRaisesRegex(RuntimeError, "window size"):
+            driver.scroll("up")
+        self.replies(ACTIVE, {"value": {"width": 390, "height": 800}}, {"value": {}})
+        with self.assertRaisesRegex(RuntimeError, "foreground"):
+            driver.scroll("down")
+        self.assertEqual(self.conn.request.call_args.args[0], "GET")
+
+    def input_node(self, **overrides):
+        return dict({"type": "TextField", "label": "이름 '1'", "rawIdentifier": "name",
+                     "isVisible": "1", "isEnabled": "1", "value": "old",
+                     "rect": {"x": 10, "y": 20, "width": 120, "height": 44}}, **overrides)
+
+    def test_replace_text_by_exact_selector(self):
+        driver = IOS(UDID, APP, 8100)
+        driver.session = SID
+        element = {"element-6066-11e4-a52e-4f735466cecf": UDID}
+        ok = {"value": None}
+        for field, selector, attr, kind in (("id", "name", "name", "TextField"),
+                                             ("label", "이름 '1'", "label", "SearchField")):
+            node = self.input_node(type=kind)
+            self.replies(ACTIVE, {"value": node}, {"value": [element]}, {"value": selector},
+                         ACTIVE, ok, ACTIVE, ok)
+            driver.enter_text(field, selector, "서울 ☕️")
+            calls = self.conn.request.call_args_list
+            path = f"/session/{SID}/element/{UDID}"
+            query = json.loads(calls[-6].args[2])
+            self.assertEqual(query["using"], "xpath")
+            self.assertIn("XCUIElementType" + kind, query["value"])
+            self.assertNotIn(selector, query["value"])
+            self.assertEqual(calls[-5].args[:2], ("GET", path + "/attribute/" + attr))
+            self.assertEqual(calls[-3].args[:2], ("POST", path + "/clear"))
+            self.assertEqual(calls[-1].args[:2], ("POST", path + "/value"))
+            self.assertEqual(json.loads(calls[-1].args[2]), {"text": "서울 ☕️"})
+
+    def test_input_rejects_unsafe_targets_and_control_keys(self):
+        driver = IOS(UDID, APP, 8100)
+        driver.session = SID
+        node = self.input_node()
+        for children in ([node, node], [dict(node, isEnabled="0")], [dict(node, isVisible="0")],
+                         [dict(node, type="SecureTextField", children=[node])],
+                         [dict(node, type="Button")], [dict(node, rawIdentifier=None, label="name")]):
+            self.replies(ACTIVE, {"value": {"type": "Application", "children": children}})
+            with self.assertRaises(RuntimeError) as error:
+                driver.enter_text("id", "name", "secret")
+            self.assertNotIn("secret", str(error.exception))
+        for text in ("secret\r", "secret\n", "secret\t", "secret\b"):
+            with self.assertRaises(RuntimeError):
+                driver.enter_text("id", "name", text)
+        self.assertTrue(all(c.args[0] == "GET" for c in self.conn.request.call_args_list))
+
+    def test_input_stops_if_target_changes_or_foreground_lost_after_clear(self):
+        driver = IOS(UDID, APP, 8100)
+        driver.session = SID
+        element = {"element-6066-11e4-a52e-4f735466cecf": UDID}
+        prefix = (ACTIVE, {"value": self.input_node()}, {"value": [element]})
+        self.replies(*prefix, {"value": "other"})
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            driver.enter_text("id", "name", "secret")
+        self.replies(*prefix, {"value": "name"}, ACTIVE, {"value": None}, {"value": {}})
+        with self.assertRaisesRegex(RuntimeError, "foreground"):
+            driver.enter_text("id", "name", "secret")
+        self.assertFalse(any(c.args[1].endswith("/value") for c in self.conn.request.call_args_list))
+
+    def test_input_snapshot_exposes_value_only_on_nonsecure_fields(self):
+        driver = IOS(UDID, APP, 8100)
+        driver.session = SID
+        tree = {"type": "Application", "children": [
+            self.input_node(), self.input_node(type="SecureTextField", value="secret"),
+            self.input_node(type="Button", value="ignored"),
+        ]}
+        self.replies(ACTIVE, {"value": tree}, ACTIVE,
+                     {"value": base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()}, ACTIVE)
+        _, nodes = driver.snapshot()
+        self.assertEqual(len(nodes), 2)
+        self.assertEqual(nodes[0]["value"], "old")
+        self.assertNotIn("value", nodes[1])

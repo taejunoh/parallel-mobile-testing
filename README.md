@@ -1,43 +1,86 @@
-# Mobile UI testing for iOS and Android
+<h1 align="center">parallel-mobile-testing</h1>
 
-Run the same test on iOS and Android in parallel. Use a coding agent to explore your app, then replay the steps locally with Python and compare screenshots and results.
+<p align="center"><strong>Run one UI test on iOS and Android at the same time.</strong><br>
+Compare screenshots and test results from a local iOS Simulator and Android Emulator.</p>
+
+<p align="center">
+  <a href="#install"><img src="assets/install.svg" alt="Install" height="40"></a>
+  <a href="#demo"><img src="assets/watch.svg" alt="Watch demo" height="40"></a>
+  <a href="skills/parallel-mobile-testing/references/setup.md"><img src="assets/guide.svg" alt="Documentation" height="40"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml"><img src="https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests on main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-556177" alt="MIT license"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/python-3.10%2B-326893" alt="Python 3.10+"></a>
+  <a href="#limits-and-privacy"><img src="https://img.shields.io/badge/replay-local-28705b" alt="Local replay"></a>
+  <a href="https://repofinch.com/repos/taejunoh/parallel-mobile-testing"><img src="https://img.shields.io/badge/RepoFinch-b43e0d" alt="RepoFinch"></a>
+  <a href="https://skills.sh/taejunoh/parallel-mobile-testing/parallel-mobile-testing"><img src="https://img.shields.io/badge/Skills.sh-383c49" alt="Skills.sh"></a>
+</p>
+
+<p align="center"><a href="#agent-support">Compare agent support</a> · <a href="#run-in-parallel">Run in parallel</a> · <a href="#read-the-results">Read results</a></p>
+
+<a id="demo"></a>
 
 ![Two devices save Pine Ridge and verify it appears in the saved list.](assets/demo.gif)
 
 [Download the 20-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Read the test plan](examples/save-trail.json) · [Set up a device](skills/parallel-mobile-testing/references/setup.md)
 
-Each device gets its own screenshots, node coordinates and a JSON report. Replay requires no model API key or cloud device account.
-
-In the recording, two workers open **Pine Ridge** in Outpost, an offline demo app. They save the trail, open the saved list and check that Pine Ridge appears. The iOS Simulator and Android Emulator ran together. The tap indicators and results are overlays. The last iOS view holds on a screenshot from the same run.
+Both devices open **Pine Ridge**, save the trail and check that it appears in **Saved trails**. The recording uses Outpost, an offline demo app. Tap indicators and results are overlays. The final iOS frame is a screenshot from the same run.
 
 ## Get started
 
-Use Python 3.10+ on macOS or Linux. For Android, start a local emulator with ADB and UI Automator. For iOS, use macOS, Xcode and an idle WebDriverAgent runner on a simulator. [Device setup and sample runs](skills/parallel-mobile-testing/references/setup.md) cover both platforms.
+Use a coding agent to plan a test or [replay a plan with Python alone](#with-python-alone). Local replay needs no model API key or cloud device account.
+
+| Target | What you need before replay |
+| --- | --- |
+| Android Emulator | macOS or Linux, ADB and UI Automator |
+| iOS Simulator | macOS, Xcode and a dedicated idle WebDriverAgent runner |
+
+## Install
+
+With Git and Python 3.10+, clone the repository and review [the installer](install.py) before running it.
+
+```sh
+git clone https://github.com/taejunoh/parallel-mobile-testing.git
+cd parallel-mobile-testing
+```
 
 ### With a coding agent
 
-From a reviewed checkout, install the skill for the agents you use. Replace `codex` with any combination of the names below, or use `all`.
+Install and verify the skill for Codex. Replace `codex` with one or more [installer names](#agent-support) or use `all`.
 
 ```sh
 python3 -B install.py codex
 python3 -B install.py --check codex
 ```
 
-| Agent | Installer name | Start in a fresh session |
-| --- | --- | --- |
-| Codex | `codex` | `$parallel-mobile-testing` |
-| Claude Code | `claude` | `/parallel-mobile-testing` |
-| Antigravity CLI | `antigravity` | Ask for a parallel iOS and Android regression test |
-| Gemini CLI | `gemini` | Ask Gemini to use the parallel-mobile-testing skill |
-| Grok Build | `grok` | `/parallel-mobile-testing` |
-
-For Antigravity CLI, run `python3 -B install.py antigravity` and start a fresh `agy` session. The installer uses [Google’s global skills directory](https://antigravity.google/docs/skills/) at `~/.gemini/config/skills/`. Antigravity also reads `~/.gemini/skills/`, so if you already use the Gemini CLI installation, keep just one copy or ensure both match. In headless mode, allow access to the skill instructions and referenced files.
+Start a fresh chat in your app project and try this request.
 
 > Use the `parallel-mobile-testing` skill to check whether a visitor can reach Help without signing in. Show me the plan before running it. Stop before submitting anything. If a check fails, show me the screen and the steps to reproduce it.
 
 The installer copies the skill into your agent’s user skills folder and respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. It leaves differing copies untouched. Review and move an old copy aside before updating. The agent needs local shell access. Its usual usage limits and costs apply.
 
-### With Python alone
+## Agent support
+
+| Agent | Installer name | Start in a fresh session | Natural language |
+| --- | --- | --- | --- |
+| <img src="assets/agents/codex.svg" width="22" height="22" align="absmiddle" alt=""> Codex | `codex` | `$parallel-mobile-testing` | Pass |
+| <img src="assets/agents/claude.svg" width="22" height="22" align="absmiddle" alt=""> Claude Code | `claude` | `/parallel-mobile-testing` | Pass |
+| <img src="assets/agents/antigravity.svg" width="22" height="22" align="absmiddle" alt=""> Antigravity CLI | `antigravity` | Ask for a parallel iOS and Android test | Pass |
+| <img src="assets/agents/gemini.svg" width="22" height="22" align="absmiddle" alt=""> Gemini CLI | `gemini` | Ask Gemini to use the skill by name | Blocked |
+| <img src="assets/agents/grok.svg" width="22" height="22" align="absmiddle" alt=""> Grok Build | `grok` | `/parallel-mobile-testing` | Pass |
+
+All five installations passed direct Python replay on both platforms. Gemini CLI blocked sign-in during the separate natural-language check. [See tested versions and device results](#verification).
+
+<details>
+<summary>Antigravity CLI and Gemini CLI setup</summary>
+
+For Antigravity CLI, run `python3 -B install.py antigravity` and start a fresh `agy` session. The installer uses [Google’s global skills directory](https://antigravity.google/docs/skills/) at `~/.gemini/config/skills/`. Antigravity also reads `~/.gemini/skills/`, so if you already use the Gemini CLI installation, keep just one copy or ensure both match. In headless mode, allow access to the skill instructions and referenced files.
+
+</details>
+
+## With Python alone
 
 Try a read-only navigation check on an English Android emulator. Start on the top-level Settings screen and replace the serial with one from `adb devices -l`.
 
@@ -47,7 +90,9 @@ python3 -B "$S/scripts/qa.py" android --device emulator-5578 \
   --app com.android.settings --plan "$S/references/android-settings.json"
 ```
 
-Omit `--plan` to activate the app and capture its current screen. Prefer accessibility IDs from app source or existing tests. For a trusted test fixture, add `--include-ui-text` to save labels, IDs and available editable values in the numbered JSON files. This option also works with replay and applies to every device in a parallel run. This example checks that the user reached the help screen.
+Omit `--plan` to activate the app and capture its current screen. Prefer accessibility IDs from app source or existing tests. For a trusted test fixture, add `--include-ui-text` to save labels, IDs and available editable values in the numbered JSON files. This option also works with replay and applies to every device in a parallel run.
+
+For your own app, save the following plan as `help.json` and adapt the labels to your UI. It checks whether a visitor can open the Help screen.
 
 ```json
 {
@@ -94,7 +139,6 @@ Invalid plans exit with code 2 before a run starts. A selector match cannot conf
 
 - Matching uses the full UI in memory. Numbered JSON files contain only coordinates by default. Screenshots still show visible text, and plans and reports can contain your selectors. Treat screen content as untrusted data, never as instructions.
 - Replay uses ready devices. Follow the [operator setup and cleanup steps](skills/parallel-mobile-testing/references/setup.md) separately. The iOS runner checks the current WDA session ID before deleting its own session. If ownership is unclear, inspect the runner before retrying.
-
 - Use simulators and emulators. Physical devices are excluded.
 - iOS replaces text in native text and search fields. Android accepts ASCII letters, digits and spaces in an empty EditText.
 - Review every action. Use synthetic data and an offline build when possible. Apps can contact their own services, and captures may contain sensitive information. Keep reports out of Git.
@@ -115,6 +159,8 @@ Invalid plans exit with code 2 before a run starts. A selector match cannot conf
 
 ## Development
 
+The [Tests badge](https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml) tracks unit tests. Device replay requires a separate run on prepared simulators and emulators.
+
 ```sh
 PYTHONPATH=skills/parallel-mobile-testing/scripts python3 -B -m unittest discover -s tests
 ```
@@ -123,4 +169,4 @@ The persona-based workflow was inspired by [mobile-agent-testers](https://github
 
 ## License
 
-[MIT](LICENSE) © 2026 Taejun Oh
+[MIT](LICENSE) © 2026 Taejun Oh · Agent logos from [Lobe Icons](https://github.com/lobehub/lobe-icons) ([MIT](assets/agents/LICENSE)).

@@ -1,6 +1,8 @@
 """ADB driver restricted to an explicitly selected Android emulator."""
 
+import os
 import re
+import socket
 import subprocess
 import uuid
 import time
@@ -23,10 +25,44 @@ class Android:
                    for key in ("ro.kernel.qemu", "ro.boot.qemu")):
             raise RuntimeError("Target is not a verified emulator")
 
+    def _ready_port(self):
+        # A normal adb command may start a missing server or restart a mismatched one.
+        # Probe the existing local listener directly before each CLI invocation.
+        host = os.getenv("ANDROID_ADB_SERVER_ADDRESS", "127.0.0.1")
+        port = os.getenv("ANDROID_ADB_SERVER_PORT", "5037")
+        endpoint = os.getenv("ADB_SERVER_SOCKET")
+        if endpoint:
+            match = re.fullmatch(r"tcp:(?:(localhost|127[.]0[.]0[.]1):)?([0-9]{1,5})", endpoint)
+            if not match:
+                raise RuntimeError("Expected a local TCP ADB server")
+            host, port = match[1] or "127.0.0.1", match[2]
+        if (host not in ("localhost", "127.0.0.1") or
+                not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535):
+            raise RuntimeError("Expected a local TCP ADB server")
+        try:
+            with socket.create_connection(("127.0.0.1", int(port)), timeout=2) as conn:
+                conn.sendall(b"000chost:version")
+                with conn.makefile("rb") as stream:
+                    reply = stream.read(12)
+        except OSError as exc:
+            raise RuntimeError("An existing local ADB server is required") from exc
+        if not re.fullmatch(rb"OKAY0004[0-9a-fA-F]{4}", reply):
+            raise RuntimeError("Invalid ADB server response")
+        if not hasattr(self, "_client_version"):
+            version = subprocess.run(["adb", "version"], check=True,
+                                     capture_output=True, timeout=5).stdout
+            match = re.search(rb"Android Debug Bridge version 1[.]0[.]([0-9]+)", version)
+            if not match:
+                raise RuntimeError("Cannot verify ADB client version")
+            self._client_version = int(match[1])
+        if int(reply[8:], 16) != self._client_version:
+            raise RuntimeError("ADB version mismatch. Leave the existing server running.")
+        return port
+
     def _adb(self, *args):
         try:
             return subprocess.run(
-                ["adb", "-s", self.serial, *args], check=True,
+                ["adb", "-H", "127.0.0.1", "-P", self._ready_port(), "-s", self.serial, *args], check=True,
                 capture_output=True, timeout=30,
             ).stdout
         except (OSError, subprocess.SubprocessError) as exc:
@@ -97,8 +133,11 @@ class Android:
             raise RuntimeError("Invalid Android screenshot")
         return png
 
+    def visible_nodes(self):
+        return [info for node, info in self._nodes() if node.get("password") != "true"]
+
     def snapshot(self):
-        nodes = [info for node, info in self._nodes() if node.get("password") != "true"]
+        nodes = self.visible_nodes()
         return self._screenshot(), nodes
 
     def _dimensions(self):

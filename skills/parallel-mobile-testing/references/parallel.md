@@ -38,7 +38,7 @@ Place the following JSON array beside two reviewed plans, then replace the sampl
 ```
 
 ```sh
-python3 -B "$S/scripts/qa.py" parallel --matrix "$MATRIX" --jobs 2
+python3 -B "$S/scripts/qa.py" parallel --matrix "$MATRIX" --jobs 2 --no-screenshots
 ```
 
 The default is two workers. Choose 1–8 according to local capacity. Use separate accounts and test state. Repeated device IDs and repeated iOS ports are rejected before launch. For multiple iOS targets verify that each WDA instance actually listens on its intended port. No emulator, agent or model session is provisioned by this command.

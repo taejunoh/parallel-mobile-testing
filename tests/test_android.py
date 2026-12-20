@@ -5,6 +5,51 @@ from android import Android
 
 
 class AndroidTests(unittest.TestCase):
+    @patch.dict("os.environ", {}, clear=True)
+    @patch("android.subprocess.run")
+    @patch("android.socket.create_connection", side_effect=ConnectionRefusedError())
+    def test_missing_server_never_invokes_adb(self, connect, run):
+        with self.assertRaisesRegex(RuntimeError, "existing local"):
+            Android("emulator-5554", "com.example")
+        run.assert_not_called()
+
+    @patch.dict("os.environ", {"ADB_SERVER_SOCKET":"tcp:remote:5037"}, clear=True)
+    @patch("android.subprocess.run")
+    @patch("android.socket.create_connection")
+    def test_remote_server_blocked(self, connect, run):
+        with self.assertRaisesRegex(RuntimeError, "local TCP"):
+            Android("emulator-5554", "com.example")
+        connect.assert_not_called()
+        run.assert_not_called()
+
+    @patch.dict("os.environ", {"ADB_SERVER_SOCKET":"tcp:localhost:5040"}, clear=True)
+    @patch("android.subprocess.run")
+    @patch("android.socket.create_connection")
+    def test_version_mismatch_blocks_device_command(self, connect, run):
+        conn = connect.return_value.__enter__.return_value
+        stream = conn.makefile.return_value.__enter__.return_value
+        stream.read.return_value = b"OKAY00040028"
+        run.return_value.stdout = b"Android Debug Bridge version 1.0.41"
+        with self.assertRaisesRegex(RuntimeError, "mismatch"):
+            Android("emulator-5554", "com.example")
+        connect.assert_called_once_with(("127.0.0.1", 5040), timeout=2)
+        conn.sendall.assert_called_once_with(b"000chost:version")
+        self.assertEqual([call.args[0] for call in run.call_args_list], [["adb", "version"]])
+
+    @patch.dict("os.environ", {"ANDROID_ADB_SERVER_PORT":"5040"}, clear=True)
+    @patch("android.subprocess.run")
+    @patch("android.socket.create_connection")
+    def test_ready_custom_port_is_checked_before_each_command(self, connect, run):
+        conn = connect.return_value.__enter__.return_value
+        conn.makefile.return_value.__enter__.return_value.read.return_value = b"OKAY00040029"
+        from subprocess import CompletedProcess
+        run.side_effect = [CompletedProcess([], 0, value) for value in
+                           (b"Android Debug Bridge version 1.0.41", b"device", b"1")]
+        Android("emulator-5554", "com.example")
+        self.assertEqual(connect.call_count, 2)
+        self.assertEqual(run.call_args_list[1].args[0], [
+            "adb", "-H", "127.0.0.1", "-P", "5040", "-s", "emulator-5554", "get-state"])
+
     @patch.object(Android, "_adb")
     def test_rejects_unverified_device(self, adb):
         with self.assertRaises(RuntimeError):

@@ -129,13 +129,17 @@ class IOS:
             self.close()
             raise
 
-    def snapshot(self):
+    def visible_nodes(self):
         self._foreground()
         try:
             nodes = list(_nodes(self._command("/source?format=json")))
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             raise RuntimeError("Invalid WDA hierarchy") from None
         self._foreground()
+        return nodes
+
+    def snapshot(self):
+        nodes = self.visible_nodes()
         try:
             png = base64.b64decode(self._command("/screenshot"), validate=True)
         except (ValueError, TypeError):

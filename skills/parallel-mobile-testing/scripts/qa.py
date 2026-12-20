@@ -59,9 +59,12 @@ def validate(plan, platform=None):
         raise ValueError("Finish with a visible expectation")
 
 
-def capture(driver, folder, index, include_ui_text=False):
-    png, nodes = driver.snapshot()
-    (folder / f"{index:02}.png").write_bytes(png)
+def capture(driver, folder, index, include_ui_text=False, no_screenshots=False):
+    if no_screenshots:
+        nodes = driver.visible_nodes()
+    else:
+        png, nodes = driver.snapshot()
+        (folder / f"{index:02}.png").write_bytes(png)
     # Match against the original nodes in memory. Only persist UI strings on opt-in.
     evidence = nodes if include_ui_text else [
         {k: n[k] for k in ("x", "y") if type(n.get(k)) is int}
@@ -73,16 +76,16 @@ def capture(driver, folder, index, include_ui_text=False):
     return nodes
 
 
-def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False):
+def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False, no_screenshots=False):
     if plan is None:
-        capture(driver, folder, 0, include_ui_text)
+        capture(driver, folder, 0, include_ui_text, no_screenshots)
         return "INSPECTED"
     for index, step in enumerate(plan["steps"], 1):
         op, query = next(iter(step.items()))
         event = {"step": index, **step, "result": "BLOCKED"}
         events.append(event)
         if op == "scroll":
-            capture(driver, folder, index, include_ui_text)
+            capture(driver, folder, index, include_ui_text, no_screenshots)
             driver.scroll(query)
             time.sleep(0.8)
             event["result"] = "SCROLLED"
@@ -90,7 +93,7 @@ def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False):
         if op == "input":
             field, value = next(iter(query["target"].items()))
             event["input"] = {"target": query["target"]}
-            capture(driver, folder, index, include_ui_text)
+            capture(driver, folder, index, include_ui_text, no_screenshots)
             driver.enter_text(field, value, query["text"])
             event["result"] = "ENTERED"
             time.sleep(0.6)
@@ -98,7 +101,7 @@ def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False):
         field, value = next(iter(query.items()))
         deadline = time.monotonic() + wait
         while True:
-            nodes = capture(driver, folder, index, include_ui_text)
+            nodes = capture(driver, folder, index, include_ui_text, no_screenshots)
             hits = [node for node in nodes if node.get(field) == value]
             if hits or time.monotonic() >= deadline:
                 break
@@ -220,7 +223,8 @@ def run_job(job, folder, root):
                 driver.launch()
                 report["actions_started"] = timestamp()
                 status = replay(driver, plan, folder, events,
-                                include_ui_text=job.get("include_ui_text", False))
+                                include_ui_text=job.get("include_ui_text", False),
+                                no_screenshots=job.get("no_screenshots", False))
                 report["actions_finished"] = timestamp()
             finally:
                 if hasattr(driver, "close"):
@@ -279,6 +283,8 @@ def main():
     multi.add_argument("--matrix", type=Path, required=True)
     multi.add_argument("--jobs", type=int, choices=range(1, 9), default=2)
     for command in (commands.choices["ios"], commands.choices["android"], multi):
+        command.add_argument("--no-screenshots", action="store_true",
+                             help="Skip PNG evidence on every device. Keep selector matching.")
         command.add_argument("--include-ui-text", action="store_true",
                              help="Save untrusted UI strings in local JSON for selector discovery.")
     args = parser.parse_args()
@@ -292,15 +298,16 @@ def main():
     try:
         if args.platform == "parallel":
             jobs = read_matrix(args.matrix)
-            for job in jobs:
-                job["include_ui_text"] = args.include_ui_text
         else:
             job = read_job(
-                {k: v for k, v in vars(args).items() if v is not None and k != "include_ui_text"},
+                {k: v for k, v in vars(args).items() if v is not None
+                 and k not in ("include_ui_text", "no_screenshots")},
                 Path.cwd(),
                 False,
             )
-            job["include_ui_text"] = args.include_ui_text
+        for target in jobs if args.platform == "parallel" else [job]:
+            target["include_ui_text"] = args.include_ui_text
+            target["no_screenshots"] = args.no_screenshots
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     root.mkdir(mode=0o700, parents=True, exist_ok=True)

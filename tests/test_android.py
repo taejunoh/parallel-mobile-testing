@@ -156,3 +156,46 @@ class AndroidActionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.driver.enter_text("id", "query", "foo")
         self.assertEqual(self.inputs(), [])
+
+
+class USBDeviceTests(unittest.TestCase):
+    row = b"PIXEL123 device usb:1-3 product:example transport_id:42\n"
+
+    @patch.object(Android, "_adb")
+    def test_explicit_consent_and_local_serial(self, adb):
+        for serial in ("emulator-5554", "127.0.0.1:5555", "adb-Pixel-xyz", "", "-s", None):
+            with self.assertRaises(RuntimeError):
+                Android(serial, "com.example", physical=True)
+        for mode in (False, "true", 1):
+            with self.assertRaises(RuntimeError):
+                Android("PIXEL123", "com.example", physical=mode)
+        adb.assert_not_called()
+
+    @patch.object(Android, "_adb")
+    def test_refuse_missing_or_ambiguous_usb_before_shell(self, adb):
+        for listing in (b"", self.row * 2, self.row.replace(b"device", b"unauthorized"),
+                        self.row.replace(b"device", b"offline"), self.row.replace(b"usb:1-3", b""),
+                        self.row.replace(b"PIXEL123", b"PIXEL1234"), self.row.replace(b"42", b"-1")):
+            adb.reset_mock()
+            adb.return_value = listing
+            with self.assertRaises(RuntimeError):
+                Android("PIXEL123", "com.example", physical=True)
+            adb.assert_called_once_with("devices", "-l")
+
+    @patch.object(Android, "_adb")
+    def test_emulator_flag_on_usb(self, adb):
+        adb.side_effect = [self.row, b"device", b"", b"1"]
+        with self.assertRaisesRegex(RuntimeError, "emulator flag"):
+            Android("PIXEL123", "com.example", physical=True)
+
+    @patch.object(Android, "_ready_port", return_value="5037")
+    @patch("android.subprocess.run")
+    def test_usb_pins_authorized_transport(self, run, ready):
+        from subprocess import CompletedProcess
+        run.side_effect = [CompletedProcess([], 0, value) for value in
+                           (b"List of devices attached\n" + self.row, b"device", b"", b"0")]
+        Android("PIXEL123", "com.example", physical=True)
+        self.assertEqual(ready.call_count, 4)
+        self.assertEqual(run.call_args_list[0].args[0][5:], ["devices", "-l"])
+        for command in run.call_args_list[1:]:
+            self.assertEqual(command.args[0][5:7], ["-t", "42"])

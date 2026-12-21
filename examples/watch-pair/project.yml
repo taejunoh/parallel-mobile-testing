@@ -1,0 +1,59 @@
+name: PairProbe
+options:
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+settings:
+  base:
+    PROBE_ID: org.example.pmt.PhoneProbe
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 1.0
+targets:
+  PhoneProbe:
+    type: application
+    platform: iOS
+    sources: [Probe.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: "$(PROBE_ID)"
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+      TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: WatchProbe
+        embed: true
+        link: false
+    scheme:
+      testTargets: [PhoneProbeUITests]
+  WatchProbe:
+    type: application
+    platform: watchOS
+    sources: [Probe.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: "$(PROBE_ID).watchkitapp"
+      INFOPLIST_KEY_WKCompanionAppBundleIdentifier: "$(PROBE_ID)"
+      INFOPLIST_KEY_WKApplication: YES
+      SKIP_INSTALL: YES
+    scheme:
+      testTargets: [WatchProbeUITests]
+  PhoneProbeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [FlowTests.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: "$(PROBE_ID).uitests"
+      TEST_TARGET_NAME: PhoneProbe
+      INFOPLIST_FILE: Tests.plist
+    dependencies:
+      - target: PhoneProbe
+  WatchProbeUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources: [FlowTests.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: "$(PROBE_ID).watchkitapp.uitests"
+      TEST_TARGET_NAME: WatchProbe
+      INFOPLIST_FILE: Tests.plist
+    dependencies:
+      - target: WatchProbe

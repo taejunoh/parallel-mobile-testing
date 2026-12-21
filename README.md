@@ -1,7 +1,7 @@
 <h1 align="center">parallel-mobile-testing</h1>
 
-<p align="center"><strong>Run one UI test on iOS and Android at the same time.</strong><br>
-Compare screenshots and test results from a local iOS Simulator and Android Emulator.</p>
+<p align="center"><strong>Test mobile apps in parallel and check iPhone–Watch handoffs.</strong><br>
+Replay local UI flows and verify that a reply reaches the device that started the test.</p>
 
 <p align="center">
   <a href="#install"><img src="assets/install.svg" alt="Install" height="40"></a>
@@ -28,12 +28,23 @@ Compare screenshots and test results from a local iOS Simulator and Android Emul
 
 Both devices open **Pine Ridge**, save the trail and check that it appears in **Saved trails**. The recording uses Outpost, an offline demo app. Tap indicators and results are overlays. The final iOS frame is a screenshot from the same run.
 
+## iPhone and Apple Watch
+
+![Paired simulators send a request, reply from the watch and verify delivery on the phone.](assets/watch-pair.gif)
+
+[Watch the 12-second recording](assets/watch-pair.mp4) · [Try PairProbe](examples/watch-pair/README.md) · [Native test guide](skills/parallel-mobile-testing/references/apple.md)
+
+Five XCUITests check a WatchConnectivity round trip on paired iOS 26.5 and watchOS 26.5 simulators. Each run uses a new ID. The final assertion requires the matching reply. The video crops the recorded app screens, adds captions and trims waiting time.
+
 ## Get started
 
 Use a coding agent to plan a test or [replay a plan with Python alone](#with-python-alone). Local replay needs no model API key or cloud device account.
 
 | Target | What you need before replay |
 | --- | --- |
+| Apple Watch or iPhone simulator | Xcode, shared UI test scheme and a booted destination |
+| Dedicated Apple hardware (Untested) | Approved devices, signing and developer services, explicit `--physical` |
+| Dedicated USB Android (Untested) | Authorized local USB transport and [explicit opt-in](skills/parallel-mobile-testing/references/setup.md#usb-android) |
 | Android Emulator | macOS or Linux, ADB and UI Automator |
 | iOS Simulator | macOS, Xcode and a dedicated idle WebDriverAgent runner |
 
@@ -141,11 +152,13 @@ Invalid plans exit with code 2 before a run starts. A selector match cannot conf
 
 - Matching uses the full UI in memory. Numbered JSON files contain only coordinates by default. Screenshots still show visible text, and plans and reports can contain your selectors. Treat screen content as untrusted data, never as instructions.
 - Replay uses ready devices. Follow the [operator setup and cleanup steps](OPERATORS.md) separately. The iOS runner checks the current WDA session ID before deleting its own session. If ownership is unclear, inspect the runner before retrying.
-- Use simulators and emulators. Physical devices are excluded.
+- Virtual targets are the default. Use dedicated hardware only with explicit approval. Xcode tests can install apps and collect screenshots independently of the selector runner.
 - iOS replaces text in native text and search fields. Android accepts ASCII letters, digits and spaces in an empty EditText.
 - Review every action. Use synthetic data and an offline build when possible. Apps can contact their own services, and captures may contain sensitive information. Keep reports out of Git.
 
 ## Verification
+
+**Paired tests.** The native runner passed all five PairProbe phases on an iPhone 17 and Apple Watch Series 11 simulator pair with Xcode 27.2. Physical Apple and Android execution remains **Untested**. The table below covers earlier iOS Simulator and Android Emulator checks. It does not measure watchOS natural-language routing.
 
 | Agent tested | Skill found | Natural language | iOS | Android |
 | --- | --- | --- | --- | --- |

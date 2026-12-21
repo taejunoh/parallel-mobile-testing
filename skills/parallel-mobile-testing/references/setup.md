@@ -2,7 +2,7 @@
 
 ## Agent preflight and replay
 
-Use only an already running, authorized, idle emulator or simulator and its ready local driver. Record the run ID, initial device state, selected device ID and driver port. If a prerequisite is missing, ownership is unclear or the device is busy, report BLOCKED and leave it alone. A test request alone does not authorize provisioning, restarting or stopping services.
+For virtual targets, use only an already running, authorized, idle emulator or simulator and its ready local driver. Record the run ID, initial device state, selected device ID and driver port. If a prerequisite is missing, ownership is unclear or the device is busy, report BLOCKED and leave it alone. A test request alone does not authorize provisioning, restarting or stopping services.
 
 Use synthetic data and a disposable fixture. Activation may resume an old screen. Verify the start state and keep the same device throughout the plan. The optional Settings examples below require explicit scope for Settings and the English top-level screen. Set S to the installed skill directory.
 
@@ -31,3 +31,13 @@ curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8100/status
 ```sh
 python3 -B "$S/scripts/qa.py" ios --device "$UDID" --app com.apple.Preferences --no-screenshots --plan "$S/references/ios-settings.json"
 ```
+
+## USB Android
+
+Use only an explicitly approved, unlocked, dedicated USB test device with an existing local ADB server. Confirm a unique authorized `device` row with USB and transport metadata in `adb devices -l`. Never enable debugging, accept trust prompts or switch transports on the user's behalf. If your host omits USB metadata, stop. ADB over Wi-Fi is excluded.
+
+```sh
+python3 -B "$S/scripts/qa.py" android --usb --no-screenshots --device "$SERIAL" --app "$PACKAGE" --plan "$PLAN"
+```
+
+For parallel replay, set `"usb": true` on each USB Android row and pass `--usb` on the parallel command. The driver pins the connection by transport ID. Review every plan before replay. Use synthetic data, keep identifiers private and avoid system apps. Hardware execution is **Untested**.

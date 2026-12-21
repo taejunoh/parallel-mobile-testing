@@ -1,6 +1,6 @@
 interface:
   display_name: "Parallel Mobile Testing"
-  short_description: "Explore and replay iOS and Android UI tests locally"
+  short_description: "Test iPhone, Apple Watch and Android flows locally"
   default_prompt: "Use $parallel-mobile-testing to check a safe mobile flow, capture evidence, and report reproducible issues."
 policy:
   allow_implicit_invocation: true

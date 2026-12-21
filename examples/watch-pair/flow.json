@@ -1,0 +1,7 @@
+[
+  ["phone", "PhoneProbe", "PhoneProbeUITests/PhoneFlow/testReady"],
+  ["watch", "WatchProbe", "WatchProbeUITests/WatchFlow/testReady"],
+  ["phone", "PhoneProbe", "PhoneProbeUITests/PhoneFlow/testSend"],
+  ["watch", "WatchProbe", "WatchProbeUITests/WatchFlow/testReceiveAndReply"],
+  ["phone", "PhoneProbe", "PhoneProbeUITests/PhoneFlow/testVerifyReply"]
+]

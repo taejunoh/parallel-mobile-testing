@@ -142,13 +142,14 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def read_job(raw, base, require_plan=True):
+def read_job(raw, base, require_plan=True, allow_usb=False):
     if not isinstance(raw, dict) or set(raw) - {
         "platform",
         "device",
         "app",
         "plan",
         "port",
+        "usb",
     }:
         raise ValueError("Unexpected job fields")
     platform = raw.get("platform")
@@ -156,13 +157,20 @@ def read_job(raw, base, require_plan=True):
     app = raw.get("app")
     if platform not in ("android", "ios"):
         raise ValueError("Select android or ios")
+    usb = raw.get("usb", False)
+    if type(usb) is not bool or (usb and (platform != "android" or not allow_usb)):
+        raise ValueError("USB devices require explicit --usb authorization on Android")
     if platform == "android":
         device_pattern = r"emulator-[1-9][0-9]*"
         app_pattern = r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+"
     else:
         device_pattern = r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"
         app_pattern = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
-    if not isinstance(device, str) or not re.fullmatch(device_pattern, device):
+    if usb:
+        from android import valid_usb_serial
+        if not valid_usb_serial(device):
+            raise ValueError("Invalid USB serial")
+    elif not isinstance(device, str) or not re.fullmatch(device_pattern, device):
         raise ValueError("Invalid emulator serial or simulator UUID")
     if not isinstance(app, str) or not re.fullmatch(app_pattern, app):
         raise ValueError("Invalid app ID")
@@ -178,14 +186,14 @@ def read_job(raw, base, require_plan=True):
             raise ValueError("Plan must be a regular file")
         plan = json.loads(source.read_text(encoding="utf-8"))
         validate(plan, platform)
-    return dict(platform=platform, device=device, app=app, port=port, plan=plan)
+    return dict(platform=platform, device=device, app=app, port=port, plan=plan, usb=usb)
 
 
-def read_matrix(path):
+def read_matrix(path, allow_usb=False):
     runs = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(runs, list) or not runs:
         raise ValueError("Supply a nonempty JSON array of jobs")
-    jobs = [read_job(row, path.parent) for row in runs]
+    jobs = [read_job(row, path.parent, allow_usb=allow_usb) for row in runs]
     devices = [j["device"].lower() for j in jobs]
     ports = [j["port"] for j in jobs if j["platform"] == "ios"]
     if len(set(devices)) != len(devices) or len(set(ports)) != len(ports):
@@ -200,6 +208,8 @@ def connect(job):
         return IOS(job["device"], job["app"], job["port"])
     from android import Android
 
+    if job.get("usb"):
+        return Android(job["device"], job["app"], physical=True)
     return Android(job["device"], job["app"])
 
 
@@ -287,6 +297,8 @@ def main():
                              help="Skip PNG evidence on every device. Keep selector matching.")
         command.add_argument("--include-ui-text", action="store_true",
                              help="Save untrusted UI strings in local JSON for selector discovery.")
+    for command in (commands.choices["android"], multi):
+        command.add_argument("--usb", action="store_true", help="Authorize explicitly selected USB Android test devices")
     args = parser.parse_args()
     os.umask(0o077)
     root = (Path.home() / "Developer/LocalArtifacts/parallel-mobile-testing").resolve()
@@ -297,13 +309,13 @@ def main():
         parser.error("Choose a local, non-synced Developer directory")
     try:
         if args.platform == "parallel":
-            jobs = read_matrix(args.matrix)
+            jobs = read_matrix(args.matrix, allow_usb=args.usb)
         else:
             job = read_job(
                 {k: v for k, v in vars(args).items() if v is not None
                  and k not in ("include_ui_text", "no_screenshots")},
                 Path.cwd(),
-                False,
+                False, allow_usb=getattr(args, "usb", False),
             )
         for target in jobs if args.platform == "parallel" else [job]:
             target["include_ui_text"] = args.include_ui_text

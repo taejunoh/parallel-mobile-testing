@@ -1,11 +1,17 @@
 ---
 name: parallel-mobile-testing
-description: Explore, reproduce and regression-test mobile app flows on local iOS Simulators with XCUITest and WebDriverAgent or Android emulators with ADB and UI Automator. Use for scrolling, text entry, parallel device tests, persona-based mobile QA, broken navigation, layout, localization and accessibility checks.
+description: Explore, reproduce and regression-test mobile app flows on iPhone, Apple Watch and Android. Run paired watchOS and iOS XCUITests, verify WatchConnectivity, or replay selectors with local WDA and ADB. Use for scrolling, text entry, parallel device tests, persona-based mobile QA, broken navigation, layout, localization and accessibility checks.
 ---
 
 # Parallel Mobile Testing
 
 Use the current conversation for reasoning. The Python runner checks exact selectors on one device or a local device matrix. Never create model API calls, CI jobs, device farm sessions or paid services for this workflow. Ordinary agent usage still applies. Use synthetic data. The app itself may contact a backend. Use an offline fixture or local test build for a zero-spend run.
+
+## Choose the runner
+
+- For Apple Watch, paired WatchConnectivity or dedicated iPhone hardware, use [native Apple UI tests](references/apple.md). These run a reviewed Xcode test target. The native runner has its own evidence and hardware requirements.
+- For a dedicated authorized USB Android test device, use [USB preflight](references/setup.md#usb-android). Physical devices require explicit user selection and permission. Never select hardware automatically.
+- Otherwise use the existing simulator and emulator workflow below.
 
 ## Choose the test
 

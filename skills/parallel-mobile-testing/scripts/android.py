@@ -1,4 +1,4 @@
-"""ADB driver restricted to an explicitly selected Android emulator."""
+"""ADB driver restricted to a selected emulator or explicitly authorized USB test device."""
 
 import os
 import re
@@ -9,9 +9,20 @@ import time
 import xml.etree.ElementTree as ET
 
 
+def valid_usb_serial(serial):
+    return (isinstance(serial, str)
+            and not serial.lower().startswith(("emulator-", "adb-"))
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", serial) is not None)
+
+
 class Android:
-    def __init__(self, serial, app):
-        if not isinstance(serial, str) or not re.fullmatch(r"emulator-[0-9]+", serial):
+    def __init__(self, serial, app, *, physical=False):
+        if type(physical) is not bool:
+            raise RuntimeError("Expected explicit boolean device mode")
+        if physical:
+            if not valid_usb_serial(serial):
+                raise RuntimeError("Specify an authorized USB test device serial")
+        elif not isinstance(serial, str) or not re.fullmatch(r"emulator-[0-9]+", serial):
             raise RuntimeError("Specify an emulator-N serial")
         if not isinstance(app, str) or not re.fullmatch(
             r"[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+", app
@@ -19,10 +30,28 @@ class Android:
             raise RuntimeError("Invalid Android package name")
         self.serial = serial
         self.app = app
+        self._target = ["-s", serial]
+        if physical:
+            # Bind all actions to the connection just inspected. A reconnected
+            # device must pass a fresh preflight, even if its serial is identical.
+            self._target = []
+            rows = [line.split() for line in self._adb("devices", "-l").splitlines()
+                    if line.split()[:1] == [serial.encode("ascii")]]
+            if (len(rows) != 1 or rows[0][1:2] != [b"device"]
+                    or not any(re.fullmatch(rb"usb:[^ ]+", f) for f in rows[0][2:])):
+                raise RuntimeError("Expected one authorized USB test device")
+            ids = [f[13:] for f in rows[0][2:] if f.startswith(b"transport_id:")]
+            if len(ids) != 1 or not re.fullmatch(rb"[1-9][0-9]*", ids[0]):
+                raise RuntimeError("Cannot identify a unique USB transport")
+            self._target = ["-t", ids[0].decode("ascii")]
         if self._adb("get-state").strip() != b"device":
-            raise RuntimeError("Android emulator is unavailable")
-        if not any(self._adb("shell", "getprop", key).strip() == b"1"
-                   for key in ("ro.kernel.qemu", "ro.boot.qemu")):
+            raise RuntimeError("Android target is unavailable")
+        qemu = (self._adb("shell", "getprop", key).strip()
+                for key in ("ro.kernel.qemu", "ro.boot.qemu"))
+        if physical:
+            if any(flag not in (b"", b"0") for flag in qemu):
+                raise RuntimeError("Unexpected emulator flag on USB device")
+        elif b"1" not in qemu:
             raise RuntimeError("Target is not a verified emulator")
 
     def _ready_port(self):
@@ -62,7 +91,7 @@ class Android:
     def _adb(self, *args):
         try:
             return subprocess.run(
-                ["adb", "-H", "127.0.0.1", "-P", self._ready_port(), "-s", self.serial, *args], check=True,
+                ["adb", "-H", "127.0.0.1", "-P", self._ready_port(), *self._target, *args], check=True,
                 capture_output=True, timeout=30,
             ).stdout
         except (OSError, subprocess.SubprocessError) as exc:
@@ -80,7 +109,7 @@ class Android:
 
     def launch(self):
         if self._adb("shell", "getprop", "sys.boot_completed").strip() != b"1":
-            raise RuntimeError("Android emulator has not finished booting")
+            raise RuntimeError("Android target has not finished booting")
         result = self._adb(
             "shell", "cmd", "package", "resolve-activity", "--brief",
             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",

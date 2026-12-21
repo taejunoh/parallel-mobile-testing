@@ -2,6 +2,7 @@ name: Tests
 on:
   push:
     branches: [main]
+  workflow_dispatch:
   pull_request:
 permissions:
   contents: read
@@ -19,3 +20,14 @@ jobs:
       - run: python -B -m unittest discover -s tests
         env:
           PYTHONPATH: skills/parallel-mobile-testing/scripts
+
+      - name: Check offline recovery and summarize evidence
+        shell: bash
+        run: |
+          scripts=skills/parallel-mobile-testing/scripts
+          run=$(mktemp -d "$RUNNER_TEMP/pmt.XXXXXXXX")
+          status=0
+          python -B "$scripts/offline.py" --out "$run/queue" || status=$?
+          python -B "$scripts/evidence.py" "$run/queue/report.json" --out "$run/summary" || status=$?
+          cat "$run/summary/report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

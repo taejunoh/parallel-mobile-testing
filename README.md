@@ -36,6 +36,22 @@ Both devices open **Pine Ridge**, save the trail and check that it appears in **
 
 Five XCUITests check a WatchConnectivity round trip on paired iOS 26.5 and watchOS 26.5 simulators. Each run uses a new ID. The final assertion requires the matching reply. The video crops the recorded app screens, adds captions and trims waiting time.
 
+## Run without devices
+
+Check retry and storage behavior in seconds with Python 3.10+ on macOS or Linux. From this checkout, run the following in a local, non-synced workspace.
+
+```sh
+S="$PWD/skills/parallel-mobile-testing"
+RUN=$(mktemp -d)
+python3 -B "$S/scripts/offline.py" --out "$RUN/queue"
+python3 -B "$S/scripts/evidence.py" "$RUN/queue/report.json" --out "$RUN/summary"
+cat "$RUN/summary/report.md"
+```
+
+The default runs eight cases against a disposable SQLite fixture. It simulates 15-second, 1-minute, 10-minute and 30-minute outages, with and without process restarts. A delayed delivery and lost receipt force a duplicate send. The receiver must save the correct value exactly once and the sender must stop retrying after acknowledgement.
+
+[Connect your own queue](skills/parallel-mobile-testing/references/offline.md) with a reviewed local Python adapter. Add `--repeat 3` for unattended runs. Reports keep virtual results separate from simulator and hardware results. Only a dedicated device test can check physical disconnection and OS background behavior.
+
 ## Get started
 
 Use a coding agent to plan a test or [replay a plan with Python alone](#with-python-alone). Local replay needs no model API key or cloud device account.
@@ -174,7 +190,7 @@ Invalid plans exit with code 2 before a run starts. A selector match cannot conf
 
 ## Development
 
-The [Tests badge](https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml) tracks unit tests. Device replay requires a separate run on prepared simulators and emulators.
+The existing CI job also runs the offline fixture and writes a Markdown summary without device access. The [Tests badge](https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml) tracks unit tests. Device replay requires a separate run on prepared simulators and emulators.
 
 ```sh
 PYTHONPATH=skills/parallel-mobile-testing/scripts python3 -B -m unittest discover -s tests

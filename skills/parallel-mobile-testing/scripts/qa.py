@@ -217,7 +217,7 @@ def run_job(job, folder, root):
     events = []
     plan = job["plan"]
     report = {k: job[k] for k in ("platform", "device", "app")}
-    report.update(utc=timestamp(), status="BLOCKED", events=events)
+    report.update(utc=timestamp(), status="BLOCKED", events=events, usb=job.get("usb", False))
     try:
         if plan:
             report.update(persona=plan["persona"], goal=plan["goal"])

@@ -36,6 +36,30 @@ Both devices open **Pine Ridge**, save the trail and check that it appears in **
 
 Five XCUITests check a WatchConnectivity round trip on paired iOS 26.5 and watchOS 26.5 simulators. Each run uses a new ID. The final assertion requires the matching reply. The video crops the recorded app screens, adds captions and trims waiting time.
 
+### Physical Watch checks
+
+Start with a dedicated, approved pair. These checks answer different questions. Whether Xcode reaches the Watch is separate from whether the app delivers its data.
+
+| Question | Local tool | Evidence |
+| --- | --- | --- |
+| Can Xcode reach each device? | [Apple doctor](skills/parallel-mobile-testing/references/apple.md#diagnose-a-physical-destination-before-installation) | Pairing, developer mode, tunnel, developer services, unlock state and nested connection errors |
+| Is there room for the next install? | [Phone storage](skills/parallel-mobile-testing/references/apple.md#diagnose-a-physical-destination-before-installation) | Immediate free bytes against a chosen threshold, using ideviceinfo |
+| Can the editor be reached through the phone? | [Mirroring](skills/parallel-mobile-testing/references/mirror.md) | Dedicated WDA session, matching companion build, calibrated screen and unique Watch icon |
+| Can an interrupted edit be discarded safely? | [Editor recovery](skills/parallel-mobile-testing/references/mirror.md#run) | Recognized synthetic draft, cancellation, original card and mirroring switch restored |
+| Does the visible value change? | [Local Vision](skills/parallel-mobile-testing/scripts/ReadMirror.swift) | Full-line checks for 8 → 7 → 6, then 8 again after cancelling, even with stale accessibility labels |
+| Did the event survive a real outage? | [Radio trace](skills/parallel-mobile-testing/references/continuity.md#radio-outage) | 25 seconds unreachable before creation, empty receiver DB, matching ID and one settled row |
+| Did the phone spend ten minutes in the background? | [Background trace](skills/parallel-mobile-testing/references/continuity.md#ten-minute-background-trial) | Timed state observations, retry after foreground return and a second DB check at least 35 seconds after storage |
+| Can the test installation be removed? | [Ownership receipts](skills/parallel-mobile-testing/references/owned.md) | Absent baseline, signed QA build, matching installation identity and verified absence after explicit removal |
+
+From this checkout, set PHONE and WATCH to the authorized hardware UDIDs. Adjust the example free-space threshold to the build.
+
+```sh
+S="$PWD/skills/parallel-mobile-testing"
+python3 -B "$S/scripts/apple.py" --physical --doctor --phone "$PHONE" --watch "$WATCH" --min-free-mib 512
+```
+
+The doctor is read-only. READY appears as INSPECTED in combined reports. Mirroring is an opt-in English 440 × 956 editor check with a prepared Settings screen. Trace checks require a reviewed recording adapter and do not switch radios. Report manual wakes and operator actions separately. **Untested on hardware** for these packaged commands. Local coverage includes simulated device responses, synthetic timelines and macOS Vision checks. Linux CI skips the Vision tests.
+
 ## Run without devices
 
 Check retry and storage behavior in seconds with Python 3.10+ on macOS or Linux. From this checkout, run the following in a local, non-synced workspace.

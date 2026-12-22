@@ -38,6 +38,31 @@ def summarize(data):
         if source not in ("adapter", "fixture"):
             raise ValueError
         env, rows = "virtual", data["cases"]
+    elif data.get("kind") in ("mirror", "continuity"):
+        if data.get("physical") is not True:
+            raise ValueError
+        rows, env = data["cases"], "physical"
+        if not isinstance(rows, list) or len(rows) != 1:
+            raise ValueError
+        if data["kind"] == "mirror":
+            source = "mirror"
+            if data["source"] != "wda" or (status == "PASS" and (
+                rows[0].get("restored") is not True or rows[0].get("visual") != [8, 7, 6]
+                or rows[0].get("cancel_visual") != 8 or rows[0].get("draft") != "cancelled"
+                or rows[0].get("reason") != "cancel_verified"
+            )):
+                raise ValueError
+        else:
+            if data["source"] != "adapter" or data["mode"] not in ("radio", "background"):
+                raise ValueError
+            source = "trace-" + data["mode"]
+            if status == "PASS" and rows[0].get("reason") != "verified_trace":
+                raise ValueError
+    elif data.get("doctor") is True:
+        if data["physical"] is not True or data["phases"] != [] or status not in ("READY", "BLOCKED"):
+            raise ValueError
+        status = "INSPECTED" if status == "READY" else status
+        source, env, rows = "doctor", "physical", [{"status": status}]
     elif "phases" in data:
         if type(data["physical"]) is not bool:
             raise ValueError

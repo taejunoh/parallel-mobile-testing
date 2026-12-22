@@ -33,7 +33,7 @@ def manifest(root):
             if path.is_dir():
                 visit(path)
             elif path.is_file():
-                if root == SOURCE and path.suffix not in {".md", ".py", ".json", ".yaml"}:
+                if root == SOURCE and path.suffix not in {".md", ".py", ".json", ".yaml", ".swift"}:
                     continue
                 files[path.relative_to(root)] = path.read_bytes()
             else:

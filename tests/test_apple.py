@@ -4,7 +4,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import apple
 from apple import execute, matched, validate, verdict, preflight
+from apple_health import Preflight
 from qa import read_job
 
 PHONE = "00000000-0000-0000-0000-000000000001"
@@ -154,6 +156,55 @@ class AppleTests(unittest.TestCase):
             for call in run.call_args_list:
                 self.assertIn("PMT_RUN_ID=abc", call.args[0])
                 self.assertNotIn("-allowProvisioningUpdates", call.args[0])
+
+    def physical_main(self, ready, storage=()):
+        phone, watch = "00008030-0000000000000001", "00008030-0000000000000002"
+
+        def fake(cmd, **kwargs):
+            Path(cmd[cmd.index("-resultBundlePath") + 1]).mkdir()
+            return unittest.mock.Mock(returncode=0)
+
+        case = {"nodeType": "Test Case", "result": "Passed",
+                "nodeIdentifierURL": "test://demo/" + FLOW[0][2]}
+        with tempfile.TemporaryDirectory() as tmp:
+            project, flow = Path(tmp) / "Demo.xcodeproj", Path(tmp) / "flow.json"
+            project.mkdir()
+            flow.write_text(json.dumps(FLOW))
+            with (
+                patch("apple.Path.home", return_value=Path(tmp)),
+                patch("apple.sp.run", side_effect=fake) as run,
+                patch("apple.output", side_effect=[summary(phone), {"testNodes": [case]}]),
+                patch("apple.preflight", side_effect=ready),
+                patch("apple.phone_storage", side_effect=list(storage)) as probe,
+                patch("apple.os.umask"),
+                patch("builtins.print"),
+                patch("sys.argv", ["apple.py", "--physical", "--phone", phone, "--watch", watch,
+                                   "--project", str(project), "--flow", str(flow),
+                                   "--min-free-mib", "512"]),
+            ):
+                self.assertEqual(apple.main(), 2)
+                report = json.loads(next(Path(tmp).rglob("report.json")).read_text())
+        return report, run, probe
+
+    def test_storage_is_rechecked_before_later_phases(self):
+        blocked = dict(status="BLOCKED", free_bytes=1, minimum_mib=512)
+
+        def ready(devices, physical, scratch, health, minimum_mib):
+            health["phone"] = dict(checks=dict(storage="PASS"), storage=dict(status="PASS"))
+
+        report, run, probe = self.physical_main(ready, [blocked])
+        self.assertEqual(run.call_count, 1)
+        probe.assert_called_once_with("00008030-0000000000000001", 512)
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertEqual(report["error"], "phone check storage")
+        self.assertEqual(len(report["phases"]), 1)
+        self.assertEqual(report["health"]["phone"]["storage"], blocked)
+        self.assertEqual(report["health"]["phone"]["checks"]["storage"], "BLOCKED")
+
+    def test_preflight_reason_reaches_report(self):
+        report, run, _ = self.physical_main(Preflight("Unlock the phone"))
+        self.assertEqual(report["error"], "Unlock the phone")
+        run.assert_not_called()
 
     def test_matrix_cannot_authorize_hardware(self):
         raw = dict(platform="android", device="USB123", app="org.example", usb=True)

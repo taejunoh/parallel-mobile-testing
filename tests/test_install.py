@@ -40,6 +40,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual((target / "SKILL.md").read_bytes(),
                              (ROOT / "skills/parallel-mobile-testing/SKILL.md").read_bytes())
             self.assertTrue((target / "scripts/qa.py").is_file())
+            self.assertTrue((target / "scripts/ReadMirror.swift").is_file())
             self.assertFalse(list(target.rglob("__pycache__")))
         self.install("all", "--check")
         self.install("all")

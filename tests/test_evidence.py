@@ -100,3 +100,32 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             main(["missing", "--out", str(self.out)])
         self.assertEqual(sentinel.read_text(), "keep")
+
+
+class WatchEvidenceTests(unittest.TestCase):
+    def test_ready_is_only_inspection(self):
+        from evidence import summarize
+        report = dict(physical=True, status="READY", doctor=True, phases=[])
+        self.assertEqual(summarize(report)["status"], "INSPECTED")
+
+    def test_mirror_needs_restoration(self):
+        from evidence import summarize
+        case = dict(status="PASS", reason="cancel_verified", visual=[8, 7, 6])
+        report = dict(kind="mirror", source="wda", physical=True, status="PASS", cases=[case])
+        with self.assertRaises(ValueError):
+            summarize(report)
+        case.update(restored=True, cancel_visual=8, draft="cancelled")
+        self.assertEqual(summarize(report)["source"], "mirror")
+        for change in (dict(restored=False), dict(cancel_visual=6), dict(cancel_visual=None),
+                       dict(draft="unconfirmed"), dict(draft=None)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                summarize(dict(report, cases=[dict(case, **change)]))
+
+    def test_trace_separate_from_live_driver(self):
+        from evidence import summarize
+        report = dict(kind="continuity", source="adapter", physical=True, status="PASS",
+                      mode="radio", cases=[dict(status="PASS", reason="verified_trace")])
+        self.assertEqual(summarize(report)["source"], "trace-radio")
+        report["physical"] = False
+        with self.assertRaises(ValueError):
+            summarize(report)

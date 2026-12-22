@@ -10,12 +10,13 @@ import subprocess as sp
 import tempfile
 import uuid
 
+from apple_health import Preflight, phone_storage, physical_preflight
 from qa import exclusive, timestamp
 
 PLATFORMS = {"phone": "iOS", "watch": "watchOS"}
 
 
-def validate(flow, devices, physical):
+def validate_devices(devices, physical):
     if not devices or len({v.lower() for v in devices.values()}) != len(devices):
         raise ValueError("Use distinct explicit destinations")
     pattern = (
@@ -25,6 +26,10 @@ def validate(flow, devices, physical):
     )
     if any(not re.fullmatch(pattern, v, re.I) for v in devices.values()):
         raise ValueError("Destination ID does not match selected mode")
+
+
+def validate(flow, devices, physical):
+    validate_devices(devices, physical)
     if not isinstance(flow, list) or not 1 <= len(flow) <= 32:
         raise ValueError("Expected 1 to 32 phases")
     for step in flow:
@@ -47,48 +52,9 @@ def output(*args):
     return json.loads(sp.check_output(["xcrun", *args], timeout=40, stderr=sp.DEVNULL))
 
 
-def preflight(devices, physical, scratch):
+def preflight(devices, physical, scratch, health=None, minimum_mib=None):
     if physical:
-        for role, uid in devices.items():
-            for query in ("details", "lockState"):
-                target = scratch / f"{role}-{query}.json"
-                sp.run(
-                    [
-                        "xcrun",
-                        "devicectl",
-                        "device",
-                        "info",
-                        query,
-                        "--device",
-                        uid,
-                        "--timeout",
-                        "15",
-                        "--json-output",
-                        str(target),
-                    ],
-                    check=True,
-                    timeout=25,
-                    stdout=sp.DEVNULL,
-                    stderr=sp.DEVNULL,
-                )
-                info = json.loads(target.read_text())["result"]
-                if query == "lockState":
-                    if info.get("passcodeRequired") is not False:
-                        raise ValueError(f"Unlock the {role}")
-                    continue
-                hw, props = info["hardwareProperties"], info["deviceProperties"]
-                if (
-                    hw["udid"].lower() != uid.lower()
-                    or hw["reality"] != "physical"
-                    or hw["deviceType"]
-                    != {"phone": "iPhone", "watch": "appleWatch"}[role]
-                    or info["connectionProperties"]["pairingState"] != "paired"
-                    or props.get("developerModeStatus") != "enabled"
-                    or props.get("ddiServicesAvailable") is not True
-                ):
-                    raise ValueError(
-                        f"Check {role} identity, pairing and developer services"
-                    )
+        physical_preflight(devices, scratch, {} if health is None else health, minimum_mib)
         return
     sims = output("simctl", "list", "devices", "booted", "-j")["devices"]
     for role, uid in devices.items():
@@ -146,13 +112,26 @@ def matched(tree, test):
     )
 
 
-def execute(project, devices, physical, flow, folder, report):
+def execute(project, devices, physical, flow, folder, report, minimum_mib=None):
     with ExitStack() as stack:
         for uid in sorted(devices.values()):
             stack.enter_context(exclusive(folder.parent, uid))
         scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=folder)))
-        preflight(devices, physical, scratch)
+        if physical:
+            preflight(devices, True, scratch, report.setdefault("health", {}), minimum_mib)
+            if report.get("doctor"):
+                return "READY"
+        else:
+            preflight(devices, False, scratch)
         for idx, (role, scheme, test) in enumerate(flow, 1):
+            if physical and minimum_mib is not None and idx > 1:
+                storage = phone_storage(devices["phone"], minimum_mib)
+                health = report.setdefault("health", {}).setdefault("phone", {})
+                health["storage"] = storage
+                health.setdefault("checks", {})["storage"] = storage["status"]
+                if storage["status"] != "PASS":
+                    health["status"] = "BLOCKED"
+                    raise ValueError("phone check storage")
             uid = devices[role]
             bundle = folder / f"{idx:02}.xcresult"
             row = dict(
@@ -224,20 +203,33 @@ def execute(project, devices, physical, flow, folder, report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", required=True, type=Path)
-    parser.add_argument("--flow", required=True, type=Path)
+    parser.add_argument("--project", type=Path)
+    parser.add_argument("--flow", type=Path)
     parser.add_argument("--watch")
     parser.add_argument("--phone")
     parser.add_argument(
         "--physical", action="store_true", help="Use authorized test hardware only"
     )
+    parser.add_argument("--doctor", action="store_true",
+                        help="Read-only physical device diagnostics without an Xcode test")
+    parser.add_argument("--min-free-mib", type=int,
+                        help="Require immediate free MiB on the selected physical iPhone")
     args = parser.parse_args()
+    if args.doctor:
+        if not args.physical or args.flow or args.project:
+            parser.error("--doctor requires --physical and does not run projects or flows")
+    elif not args.flow or not args.project:
+        parser.error("--flow and --project are required for tests")
+    if args.min_free_mib is not None and (
+        not args.physical or not args.phone or args.min_free_mib < 1
+    ):
+        parser.error("--min-free-mib needs a physical phone and a positive threshold")
     os.umask(0o077)
     root = (Path.home() / "Developer/LocalArtifacts/parallel-mobile-testing").resolve()
-    project = args.project.resolve()
+    project = args.project.resolve() if args.project else None
     if any(
         set(p.parts) & {"Documents", "Desktop", "Mobile Documents", "CloudStorage"}
-        for p in (root, project)
+        for p in (root, project) if p is not None
     ):
         parser.error("Use a local non-synced project and artifact directory")
     root.mkdir(parents=True, exist_ok=True)
@@ -246,13 +238,18 @@ def main():
         run=uuid.uuid4().hex, physical=args.physical, phases=[], status="BLOCKED"
     )
     try:
-        if not project.is_dir() or project.suffix not in {".xcodeproj", ".xcworkspace"}:
-            raise ValueError("Expected a reviewed local Xcode project or workspace")
-        flow = json.loads(args.flow.read_text())
         devices = {k: getattr(args, k) for k in PLATFORMS if getattr(args, k)}
-        validate(flow, devices, args.physical)
+        if args.doctor:
+            report["doctor"] = True
+            validate_devices(devices, True)
+            flow = []
+        else:
+            if not project.is_dir() or project.suffix not in {".xcodeproj", ".xcworkspace"}:
+                raise ValueError("Expected a reviewed local Xcode project or workspace")
+            flow = json.loads(args.flow.read_text())
+            validate(flow, devices, args.physical)
         report["status"] = execute(
-            project, devices, args.physical, flow, folder, report
+            project, devices, args.physical, flow, folder, report, args.min_free_mib
         )
     except (
         OSError,
@@ -263,11 +260,11 @@ def main():
         RuntimeError,
     ) as exc:
         report["error"] = (
-            str(exc) if type(exc) in (ValueError, RuntimeError) else type(exc).__name__
+            str(exc) if type(exc) in (ValueError, RuntimeError, Preflight) else type(exc).__name__
         )
     (folder / "report.json").write_text(json.dumps(report, indent=2))
     print(report["status"], folder, report.get("error", ""))
-    return {"PASS": 0, "FAIL": 1, "BLOCKED": 2}[report["status"]]
+    return {"READY": 0, "PASS": 0, "FAIL": 1, "BLOCKED": 2}[report["status"]]
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Replay a reviewed scenario against one local simulator. Python 3.10+."""
+"""Replay a reviewed scenario against a selected local device. Python 3.10+."""
 
 import argparse
 import re
@@ -8,6 +8,8 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import time
 from contextlib import contextmanager, ExitStack
@@ -142,7 +144,7 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def read_job(raw, base, require_plan=True, allow_usb=False):
+def read_job(raw, base, require_plan=True, allow_usb=False, *, wireless=False, shared=False):
     if not isinstance(raw, dict) or set(raw) - {
         "platform",
         "device",
@@ -166,10 +168,16 @@ def read_job(raw, base, require_plan=True, allow_usb=False):
     else:
         device_pattern = r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"
         app_pattern = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
-    if usb:
+    if wireless and (platform != "android" or usb):
+        raise ValueError("Select exactly one Android transport")
+    if shared:
+        from ios import valid_iphone_udid
+        if platform != "ios" or not valid_iphone_udid(device):
+            raise ValueError("Select the approved physical iPhone")
+    elif usb or wireless:
         from android import valid_usb_serial
         if not valid_usb_serial(device):
-            raise ValueError("Invalid USB serial")
+            raise ValueError("Invalid Android hardware serial")
     elif not isinstance(device, str) or not re.fullmatch(device_pattern, device):
         raise ValueError("Invalid emulator serial or simulator UUID")
     if not isinstance(app, str) or not re.fullmatch(app_pattern, app):
@@ -186,7 +194,10 @@ def read_job(raw, base, require_plan=True, allow_usb=False):
             raise ValueError("Plan must be a regular file")
         plan = json.loads(source.read_text(encoding="utf-8"))
         validate(plan, platform)
-    return dict(platform=platform, device=device, app=app, port=port, plan=plan, usb=usb)
+    job = dict(platform=platform, device=device, app=app, port=port, plan=plan, usb=usb)
+    if shared or wireless:
+        job["transport"] = "shared-wda" if shared else "wireless"
+    return job
 
 
 def read_matrix(path, allow_usb=False):
@@ -205,9 +216,13 @@ def connect(job):
     if job["platform"] == "ios":
         from ios import IOS
 
+        if job.get("transport") == "shared-wda":
+            return IOS(job["device"], job["app"], job["port"], shared=True)
         return IOS(job["device"], job["app"], job["port"])
     from android import Android
 
+    if job.get("transport") == "wireless":
+        return Android(job["device"], job["app"], wireless=True)
     if job.get("usb"):
         return Android(job["device"], job["app"], physical=True)
     return Android(job["device"], job["app"])
@@ -217,7 +232,12 @@ def run_job(job, folder, root):
     events = []
     plan = job["plan"]
     report = {k: job[k] for k in ("platform", "device", "app")}
-    report.update(utc=timestamp(), status="BLOCKED", events=events, usb=job.get("usb", False))
+    if job.get("check_connection"):
+        report.pop("app")
+        report["check_connection"] = True
+    if job.get("transport"):
+        report.update(device="redacted", transport=job["transport"])
+    report.update(utc=timestamp(), status="BLOCKED", events=events, usb=job.get("usb", False) or job.get("transport") == "shared-wda")
     try:
         if plan:
             report.update(persona=plan["persona"], goal=plan["goal"])
@@ -226,10 +246,15 @@ def run_job(job, folder, root):
             )
         with ExitStack() as stack:
             stack.enter_context(exclusive(root, job["device"]))
-            if job["platform"] == "ios":
+            if job["platform"] == "ios" and job.get("transport") != "shared-wda":
                 stack.enter_context(exclusive(root, f"wda:{job['port']}"))
             driver = connect(job)
             try:
+                if job.get("check_connection"):
+                    if job["platform"] == "ios":
+                        driver.check_connection()
+                    report["status"] = "READY"
+                    return report
                 driver.launch()
                 report["actions_started"] = timestamp()
                 status = replay(driver, plan, folder, events,
@@ -280,15 +305,37 @@ def parallel(jobs, workers, folder, root):
     return result
 
 
+def run_shared(device):
+    from ios import shared_runner
+
+    runner = shared_runner(device)
+    # The broker holds a single exclusive lease for the entire child process.
+    command = [str(runner), "run", sys.executable, "-B", str(Path(__file__).resolve()), *sys.argv[1:]]
+    env = dict(os.environ, PMT_SHARED_CHILD="1")
+    env.pop("WDA_URL", None)
+    result = subprocess.run(command, env=env, stderr=subprocess.PIPE)
+    if result.stderr or result.returncode not in (0, 1, 2):
+        if b"Another project is using WDA" in result.stderr:
+            raise RuntimeError("Shared WDA is busy. Wait for the current owner.")
+        raise RuntimeError("Shared WDA unavailable. Check USB, unlock state and runner status.")
+    return result.returncode
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="platform", required=True)
     for platform in ("android", "ios"):
         sub = commands.add_parser(platform)
         sub.add_argument("--device", required=True)
-        sub.add_argument("--app", required=True)
+        sub.add_argument("--app")
+        sub.add_argument("--check-connection", action="store_true",
+                         help="Verify wireless Android or shared WDA without launching an app")
         sub.add_argument("--port", type=int, default=8100, help="Local WDA port")
         sub.add_argument("--plan", help="Reviewed JSON. Omit for inspection.")
+    commands.choices["ios"].add_argument("--shared-wda", action="store_true",
+                                        help="Use the approved USB iPhone via wda-shared run")
+    commands.choices["android"].add_argument("--wireless", action="store_true",
+                                            help="Reconnect the approved Android hardware serial")
     multi = commands.add_parser("parallel", help="Run independent reviewed plans")
     multi.add_argument("--matrix", type=Path, required=True)
     multi.add_argument("--jobs", type=int, choices=range(1, 9), default=2)
@@ -311,15 +358,28 @@ def main():
         if args.platform == "parallel":
             jobs = read_matrix(args.matrix, allow_usb=args.usb)
         else:
-            job = read_job(
-                {k: v for k, v in vars(args).items() if v is not None
-                 and k not in ("include_ui_text", "no_screenshots")},
-                Path.cwd(),
-                False, allow_usb=getattr(args, "usb", False),
-            )
+            shared = getattr(args, "shared_wda", False)
+            wireless = getattr(args, "wireless", False)
+            if args.check_connection:
+                if not (shared or wireless) or args.plan or args.app:
+                    parser.error("--check-connection requires --shared-wda or --wireless without --plan or --app")
+            elif not args.app:
+                parser.error("--app is required for replay or inspection")
+            raw = dict(platform=args.platform, device=args.device, port=args.port,
+                       app=args.app or "local.preflight", usb=getattr(args, "usb", False))
+            if args.plan is not None:
+                raw["plan"] = args.plan
+            job = read_job(raw, Path.cwd(), False, allow_usb=raw["usb"],
+                           shared=shared, wireless=wireless)
+            job["check_connection"] = args.check_connection
+            if shared and os.environ.get("PMT_SHARED_CHILD") != "1":
+                return run_shared(job["device"])
         for target in jobs if args.platform == "parallel" else [job]:
             target["include_ui_text"] = args.include_ui_text
             target["no_screenshots"] = args.no_screenshots
+    except RuntimeError as exc:
+        print("BLOCKED", exc)
+        return 2
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     root.mkdir(mode=0o700, parents=True, exist_ok=True)

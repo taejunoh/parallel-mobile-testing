@@ -1,12 +1,16 @@
-"""ADB driver restricted to a selected emulator or explicitly authorized USB test device."""
+"""ADB driver for a selected emulator or authorized USB or wireless test device."""
 
+import hashlib
+import ipaddress
 import os
 import re
 import socket
 import subprocess
-import uuid
+import tempfile
 import time
+import uuid
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 
 def valid_usb_serial(serial):
@@ -16,12 +20,12 @@ def valid_usb_serial(serial):
 
 
 class Android:
-    def __init__(self, serial, app, *, physical=False):
-        if type(physical) is not bool:
+    def __init__(self, serial, app, *, physical=False, wireless=False):
+        if type(physical) is not bool or type(wireless) is not bool or (physical and wireless):
             raise RuntimeError("Expected explicit boolean device mode")
-        if physical:
+        if physical or wireless:
             if not valid_usb_serial(serial):
-                raise RuntimeError("Specify an authorized USB test device serial")
+                raise RuntimeError("Specify an authorized hardware serial")
         elif not isinstance(serial, str) or not re.fullmatch(r"emulator-[0-9]+", serial):
             raise RuntimeError("Specify an emulator-N serial")
         if not isinstance(app, str) or not re.fullmatch(
@@ -31,7 +35,9 @@ class Android:
         self.serial = serial
         self.app = app
         self._target = ["-s", serial]
-        if physical:
+        if wireless:
+            address = self._wireless_target()
+        elif physical:
             # Bind all actions to the connection just inspected. A reconnected
             # device must pass a fresh preflight, even if its serial is identical.
             self._target = []
@@ -48,11 +54,129 @@ class Android:
             raise RuntimeError("Android target is unavailable")
         qemu = (self._adb("shell", "getprop", key).strip()
                 for key in ("ro.kernel.qemu", "ro.boot.qemu"))
-        if physical:
+        if physical or wireless:
             if any(flag not in (b"", b"0") for flag in qemu):
-                raise RuntimeError("Unexpected emulator flag on USB device")
+                raise RuntimeError("Unexpected emulator flag on physical device")
         elif b"1" not in qemu:
             raise RuntimeError("Target is not a verified emulator")
+
+        if wireless and address:
+            self._remember_address(address)
+
+    def _address_file(self):
+        folder = Path.home() / "Developer/LocalArtifacts/parallel-mobile-testing/wireless"
+        if folder.resolve() != folder or not folder.exists():
+            return None
+        info = folder.stat()
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            return None
+        return folder / hashlib.sha256(self.serial.encode()).hexdigest()
+
+    def _last_address(self):
+        try:
+            path = self._address_file()
+            if path and not path.is_symlink() and path.is_file():
+                return path.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError):
+            pass
+        return None
+
+    def _remember_address(self, address):
+        # A missing or unsafe cache must never prevent using a verified device.
+        folder = Path.home() / "Developer/LocalArtifacts/parallel-mobile-testing/wireless"
+        try:
+            if folder.resolve() != folder:
+                return
+            folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+            path = self._address_file()
+            if path:
+                with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
+                    tmp.write(address.encode("ascii"))
+                try:
+                    os.replace(tmp.name, path)
+                finally:
+                    Path(tmp.name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _wireless_target(self):
+        # The adb transport serial is a service name or IP:port, not the
+        # permanent hardware serial. Never probe arbitrary attached phones.
+        self._target = []
+        instance = r"adb-" + re.escape(self.serial) + r"-[A-Za-z0-9]+"
+        service = "_adb-tls-connect._tcp"
+        alias = re.compile(instance + r"[.]" + re.escape(service) + r"[.]?")
+
+        def devices():
+            return [line.split() for line in self._adb("devices", "-l").decode(
+                errors="replace").splitlines() if line.strip()]
+
+        def bind(rows, address=None):
+            candidates = [row for row in rows if row[1:2] != ["offline"]
+                          and (alias.fullmatch(row[0]) or row[0] == address)]
+            if not candidates:
+                return False
+            if len(candidates) != 1:
+                raise RuntimeError("Ambiguous wireless transports for the selected device")
+            row = candidates[0]
+            ids = [field[13:] for field in row[2:] if field.startswith("transport_id:")]
+            if (row[1:2] != ["device"] or any(f.startswith("usb:") for f in row[2:])
+                    or len(ids) != 1 or not re.fullmatch(r"[1-9][0-9]*", ids[0])):
+                raise RuntimeError("Expected one authorized, online wireless transport")
+            self._target = ["-t", ids[0]]
+            if (self._adb("get-serialno").strip() != row[0].encode()
+                    or self._adb("shell", "getprop", "ro.serialno").strip() != self.serial.encode()):
+                raise RuntimeError("Wireless device identity mismatch")
+            return True
+
+        def valid_address(address, *, attached=False):
+            if not address:
+                return False
+            host, _, port = address.partition(":")
+            try:
+                ip = ipaddress.IPv4Address(host)
+            except ValueError:
+                return False
+            if not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535:
+                return False
+            # A trusted existing local tunnel can carry a physical device.
+            # Never issue adb connect to loopback or create a tunnel ourselves.
+            if attached and host == "127.0.0.1":
+                return True
+            return any(ip in ipaddress.IPv4Network(net) for net in
+                       ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+        rows = devices()
+        last = os.getenv("PMT_ANDROID_LAST_ADDRESS") or self._last_address()
+        known = last if valid_address(last, attached=True) else None
+        if bind(rows, known):
+            return known if any(row[0] == known and row[1:2] == ["device"] for row in rows) else None
+        try:
+            listing = self._adb("mdns", "services").decode(errors="replace")
+        except RuntimeError as exc:
+            if not isinstance(exc.__cause__, subprocess.SubprocessError):
+                raise
+            listing = ""
+        addresses = {fields[2] for line in listing.splitlines()
+                     if len(fields := line.split()) == 3 and re.fullmatch(instance, fields[0])
+                     and fields[1] in (service, service + ".")}
+        if len(addresses) > 1:
+            raise RuntimeError("Ambiguous wireless discovery for the selected device")
+        address = next(iter(addresses), None) or (last if valid_address(last) else None)
+        if not address:
+            raise RuntimeError("No wireless endpoint found. Check wireless debugging and connection address")
+        if not valid_address(address):
+            raise RuntimeError("Expected a private LAN IPv4 address and connection port")
+        if bind(rows, address):
+            return address
+        # adb connect can return success even if authentication failed.
+        self._adb("connect", address)
+        for attempt in range(3):
+            if attempt:
+                time.sleep(0.3)
+            if bind(devices(), address):
+                return address
+        raise RuntimeError("Wireless reconnect failed. Check wireless debugging and connection address")
 
     def _ready_port(self):
         # A normal adb command may start a missing server or restart a mismatched one.

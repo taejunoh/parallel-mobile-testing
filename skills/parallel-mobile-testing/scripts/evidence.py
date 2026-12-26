@@ -18,6 +18,12 @@ def target(row):
     usb = row.get("usb", False)
     if type(usb) is not bool:
         raise ValueError
+    if "transport" in row:
+        if (row["platform"], row["transport"], usb) in (
+            ("ios", "shared-wda", True), ("android", "wireless", False)
+        ):
+            return "physical"
+        raise ValueError
     if row["platform"] == "ios" and not usb:
         return "simulator"
     if row["platform"] == "android":
@@ -74,6 +80,13 @@ def summarize(data):
         env = targets.pop() if len(targets) == 1 else "mixed"
     elif "platform" in data:
         source, env, rows = data["platform"], target(data), [data]
+        if data.get("check_connection") is True:
+            if (env != "physical" or "transport" not in data or data["events"] != []
+                    or status not in ("READY", "BLOCKED")):
+                raise ValueError
+            source = "connection"
+            status = "INSPECTED" if status == "READY" else status
+            rows = [{"status": status}]
         if status == "PASS" and data["events"][-1]["result"] != "MATCHED":
             raise ValueError
     else:

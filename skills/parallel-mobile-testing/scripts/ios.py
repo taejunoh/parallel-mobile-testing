@@ -1,9 +1,12 @@
-"""Local simulator driver for an exclusive, already running Appium WDA runner."""
+"""Local WDA driver for simulators and explicitly selected USB iPhones."""
 
 import base64
 import http.client
 import json
+import os
+from pathlib import Path
 import re
+import shutil
 import subprocess
 
 
@@ -14,7 +17,65 @@ def _run(*args):
     try:
         return subprocess.run(args, check=True, capture_output=True, timeout=15).stdout
     except (OSError, subprocess.SubprocessError):
-        raise RuntimeError(f"Simulator verification failed ({args[0]})") from None
+        raise RuntimeError(f"iOS verification failed ({args[0]})") from None
+
+
+def valid_iphone_udid(value):
+    return isinstance(value, str) and bool(re.fullmatch(
+        r"(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40})", value))
+
+
+def shared_runner(udid):
+    """Validate the broker's single USB target before it can start anything."""
+    if not valid_iphone_udid(udid):
+        raise RuntimeError("Specify an explicit physical iPhone UDID")
+    try:
+        runner = (Path.home() / ".local/bin/wda-shared").resolve(strict=True)
+        configured = runner.with_name("device").read_text().strip()
+    except (OSError, UnicodeError, RuntimeError):
+        raise RuntimeError("Shared WDA broker configuration unavailable") from None
+    if not runner.is_file() or not os.access(runner, os.X_OK):
+        raise RuntimeError("Shared WDA broker is not executable")
+    if configured.lower() != udid.lower():
+        raise RuntimeError("Selected iPhone does not match the shared WDA broker")
+    # The broker itself also checks USB via usbmuxd on every request.
+    tool = shutil.which("idevice_id")
+    if tool and udid.lower().encode() not in _run(tool, "-l").lower().splitlines():
+        raise RuntimeError("Selected iPhone is not connected via USB")
+    return runner
+
+
+def _shared_endpoint(udid):
+    runner = shared_runner(udid)
+    # wda-shared passes its exclusive lock descriptor into the child. A stale
+    # environment alone must never allow another process to use this runner.
+    try:
+        lease = runner.with_name("exclusive").stat()
+        for entry in os.listdir("/dev/fd"):
+            if entry.isdecimal():
+                try:
+                    if os.path.samestat(lease, os.fstat(int(entry))):
+                        break
+                except OSError:
+                    continue
+        else:
+            raise RuntimeError("Missing shared WDA lease")
+    except OSError:
+        raise RuntimeError("Cannot verify shared WDA lease") from None
+    url = os.environ.get("WDA_URL", "")
+    match = re.fullmatch(
+        r"http://127[.]0[.]0[.]1:([1-9][0-9]{0,4})"
+        r"(/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*)/?", url)
+    if not match or int(match[1]) > 65535:
+        raise RuntimeError("Missing or invalid shared WDA endpoint")
+    try:
+        state = json.loads(runner.with_name("state").read_text())
+    except (OSError, ValueError):
+        raise RuntimeError("Shared WDA state unavailable") from None
+    if (not isinstance(state, dict) or state.get("url") != url
+            or type(state.get("pid")) is not int or state["pid"] <= 0):
+        raise RuntimeError("Cannot verify shared WDA endpoint")
+    return int(match[1]), match[2], str(state["pid"])
 
 
 _EDITABLE = ("TextField", "SearchField")
@@ -48,8 +109,8 @@ def _nodes(tree):
 
 
 class IOS:
-    def __init__(self, udid, app, port):
-        if not isinstance(udid, str) or not _UUID.fullmatch(udid):
+    def __init__(self, udid, app, port, *, shared=False):
+        if not shared and (not isinstance(udid, str) or not _UUID.fullmatch(udid)):
             raise RuntimeError("Specify an explicit iOS simulator UDID")
         if not isinstance(app, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", app):
             raise RuntimeError("Invalid iOS bundle identifier")
@@ -57,6 +118,12 @@ class IOS:
             raise RuntimeError("Invalid WDA port")
         self.app, self.port = app, port
         self.session = None
+        self.prefix = ""
+        if shared:
+            self.port, self.prefix, self.pid = _shared_endpoint(udid)
+            if self._listener() != self.pid:
+                raise RuntimeError("Cannot verify shared WDA listener")
+            return
         devices = json.loads(_run("xcrun", "simctl", "list", "devices", "booted", "-j"))["devices"]
         if not any(
             d["udid"].upper() == udid.upper() and d["state"] == "Booted"
@@ -85,7 +152,7 @@ class IOS:
             conn.connect()
             if self._listener() != self.pid:
                 raise RuntimeError("WDA listener changed")
-            conn.request(method, path, None if body is None else json.dumps(body),
+            conn.request(method, self.prefix + path, None if body is None else json.dumps(body),
                          {"Content-Type": "application/json"})
             response = conn.getresponse()
             if response.status != 200:
@@ -109,12 +176,17 @@ class IOS:
         if self._command("/wda/activeAppInfo").get("bundleId") != self.app:
             raise RuntimeError("Target app is not in foreground")
 
-    def launch(self):
+    def check_connection(self):
         status = self._request("GET", "/status")
         if (self.session or status.get("sessionId", "") is not None
-                or status["value"].get("ready") is not True
-                or not status["value"].get("ios", {}).get("simulatorVersion")):
-            raise RuntimeError("Expected an idle simulator WDA runner")
+                or not isinstance(status["value"], dict)
+                or status["value"].get("ready") is not True):
+            raise RuntimeError("Expected an idle WDA runner")
+        if not self.prefix and not status["value"].get("ios", {}).get("simulatorVersion"):
+            raise RuntimeError("Expected a simulator WDA runner")
+
+    def launch(self):
+        self.check_connection()
         result = self._request("POST", "/session", {"capabilities": {"alwaysMatch": {
             "bundleId": self.app, "forceAppLaunch": False, "shouldTerminateApp": False,
         }}})

@@ -84,6 +84,7 @@ Use a coding agent to plan a test or [replay a plan with Python alone](#with-pyt
 | --- | --- |
 | Apple Watch or iPhone simulator | Xcode, shared UI test scheme and a booted destination |
 | Dedicated Apple hardware (Untested) | Approved devices, signing and developer services, explicit `--physical` |
+| USB iPhone with shared WDA or paired wireless Android (UI replay Untested) | [Automatic reconnection and connection checks](skills/parallel-mobile-testing/references/setup.md#physical-reconnection) for an approved device |
 | Dedicated USB Android (Untested) | Authorized local USB transport and [explicit opt-in](skills/parallel-mobile-testing/references/setup.md#usb-android) |
 | Android Emulator | macOS or Linux, ADB and UI Automator |
 | iOS Simulator | macOS, Xcode and a dedicated idle WebDriverAgent runner |
@@ -175,12 +176,32 @@ python3 -B skills/parallel-mobile-testing/scripts/qa.py parallel --matrix device
 
 Use a separate device and test account for each job. Each iOS runner needs its own port. [Plan syntax and examples](skills/parallel-mobile-testing/references/parallel.md) cover scrolling, text entry and worker limits.
 
+## Reconnect a phone
+
+To check an approved phone without opening an app or taking screenshots, run the matching command from the repository root. Set `UDID` to the USB iPhone configured in your broker or `SERIAL` to the Android hardware serial (`ro.serialno`).
+
+```sh
+S="$PWD/skills/parallel-mobile-testing"
+
+# USB iPhone
+python3 -B "$S/scripts/qa.py" ios --shared-wda --device "$UDID" --check-connection
+
+# Paired wireless Android
+python3 -B "$S/scripts/qa.py" android --wireless --device "$SERIAL" --check-connection
+```
+
+- **iPhone** requires a separately configured [shared WDA broker](skills/parallel-mobile-testing/references/setup.md#usb-iphone-with-shared-wda) at `~/.local/bin/wda-shared`. The command acquires the broker lock, starts or reuses WDA and checks that the session is idle. If another job owns it, wait for that job to finish.
+- **Android** requires a running local ADB server. The runner checks existing connections, looks up the selected phone with mDNS and falls back to its last verified address if discovery fails. It verifies the hardware serial before replay. If recovery fails, check wireless debugging and the current connection port before considering a new pairing. See [wireless Android setup](skills/parallel-mobile-testing/references/setup.md#wireless-android) for address overrides and cache details.
+
+For single-device replay, replace `--check-connection` with `--app "$APP_ID" --plan "$PLAN"`. Both modes check the connection before launch. If a connection drops during a plan, review the last action before retrying. The runner never automatically repeats a partial plan. These two options are available only on single-device commands.
+
 ## Read the results
 
 The runner prints a directory under `~/Developer/LocalArtifacts/parallel-mobile-testing`. Open `report.json` to compare devices. Numbered PNG and JSON files show what was on screen before each action or at each check.
 
 | Result | Exit | Meaning |
 | --- | --- | --- |
+| READY | 0 | Connection verified without launching the app. Combined reports count this as INSPECTED. |
 | PASS | 0 | All planned expectations matched |
 | INSPECTED | 0 | Screen captured without a test plan |
 | FAIL | 1 | An expected element was missing |
@@ -198,7 +219,9 @@ Invalid plans exit with code 2 before a run starts. A selector match cannot conf
 
 ## Verification
 
-**Paired tests.** The native runner passed all five PairProbe phases on an iPhone 17 and Apple Watch Series 11 simulator pair with Xcode 27.2. Physical Apple and Android execution remains **Untested**. The table below covers earlier iOS Simulator and Android Emulator checks. It does not measure watchOS natural-language routing.
+**Phone connections.** Both connection checks returned READY on physical phones. The USB iPhone reused an idle shared WDA runner. Android reused an existing local tunnel and found it again from its cached address. Automated tests simulated reconnecting after a dropped connection. Forced disconnects and physical UI replay remain **Untested** on hardware.
+
+**Paired tests.** The native runner passed all five PairProbe phases on an iPhone 17 and Apple Watch Series 11 simulator pair with Xcode 27.2. The table below covers earlier iOS Simulator and Android Emulator checks. It does not measure watchOS natural-language routing.
 
 | Agent tested | Skill found | Natural language | iOS | Android |
 | --- | --- | --- | --- | --- |
@@ -210,7 +233,7 @@ Invalid plans exit with code 2 before a run starts. A selector match cannot conf
 
 **Natural language.** We asked each agent to find and read an installed skill for testing a trail-saving flow on both platforms, without naming the skill. A pass required reading the instructions and returning a valid parallel command. Antigravity needed read permission for the skill files in headless mode. [Gemini CLI rejected personal Google sign-in](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals) before the model could respond.
 
-**Device runs.** We ran the Python runner from each installation directly. The iOS 26.5 Simulator (WebDriverAgent 17.3.2) and Android 14 emulator (API 34) each opened Pine Ridge, saved it and verified it in Saved trails. These checks cover the local runner separately from agent selection. We did not test physical devices or unattended agent execution.
+**Device runs.** We ran the Python runner from each installation directly. The iOS 26.5 Simulator (WebDriverAgent 17.3.2) and Android 14 emulator (API 34) each opened Pine Ridge, saved it and verified it in Saved trails. These checks cover the local runner separately from agent selection. These agent checks covered virtual devices. Unattended agent execution remains **Untested**.
 
 ## Development
 

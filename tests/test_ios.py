@@ -222,3 +222,107 @@ class IOSTests(unittest.TestCase):
         self.assertEqual(len(nodes), 2)
         self.assertEqual(nodes[0]["value"], "old")
         self.assertNotIn("value", nodes[1])
+
+
+class SharedWDATests(unittest.TestCase):
+    PHONE = "00000000-1234567890ABCDEF"
+    PREFIX = "/private/token"
+    URL = "http://127.0.0.1:56789" + PREFIX
+    IDLE = {"sessionId": None, "value": {"ready": True}}
+
+    def setUp(self):
+        import os
+        from pathlib import Path
+        import tempfile
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        home = Path(temp.name)
+        broker = home / ".local/bin/wda-shared"
+        broker.parent.mkdir(parents=True)
+        broker.touch(mode=0o700)
+        broker.with_name("device").write_text(self.PHONE)
+        self.lease = broker.with_name("exclusive").open("a")
+        self.addCleanup(self.lease.close)
+        self.state = broker.with_name("state")
+        self.state.write_text(json.dumps({"pid": 123, "url": self.URL}))
+        for p in (patch("ios.Path.home", return_value=home),
+                  patch.dict(os.environ, WDA_URL=self.URL),
+                  patch("ios.shutil.which", return_value="idevice_id")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.run = IOSTests.enter_patch(self, "ios._run")
+        self.usb = self.PHONE.encode() + b"\n"
+        self.run.side_effect = lambda exe, *args: {
+            "idevice_id": self.usb, "/usr/sbin/lsof": b"123\n",
+        }[exe]
+        self.http = IOSTests.enter_patch(self, "ios.http.client.HTTPConnection")
+        self.conn = self.http.return_value
+        self.response = self.conn.getresponse.return_value
+        self.response.status = 200
+
+    def driver(self):
+        return IOS(self.PHONE, APP, 8100, shared=True)
+
+    def test_env_alone_cannot_bypass_broker(self):
+        self.lease.close()
+        with self.assertRaisesRegex(RuntimeError, "lease"):
+            self.driver()
+        self.http.assert_not_called()
+
+    def test_preflight_only_checks_idle_and_preserves_prefix(self):
+        driver = self.driver()
+        IOSTests.replies(self, self.IDLE)
+        driver.check_connection()
+        driver.close()
+        self.http.assert_called_once_with("127.0.0.1", 56789, timeout=45)
+        self.conn.request.assert_called_once()
+        self.assertEqual(self.conn.request.call_args.args[:2], ("GET", self.PREFIX + "/status"))
+
+    def test_prefix_on_session_commands_and_owned_cleanup(self):
+        driver = self.driver()
+        ok = {"value": None}
+        IOSTests.replies(self, self.IDLE, dict(ok, sessionId=SID), ACTIVE, ok,
+                         dict(self.IDLE, sessionId=SID), ok)
+        driver.launch()
+        driver.close()
+        for call in self.conn.request.call_args_list:
+            self.assertTrue(call.args[1].startswith(self.PREFIX + "/"))
+        self.assertEqual(self.conn.request.call_args.args[:2],
+                         ("DELETE", self.PREFIX + "/session/" + SID))
+
+    def test_wrong_phone_missing_usb_and_mismatched_broker(self):
+        from ios import shared_runner
+        for target in (UDID, self.PHONE[:-1] + "1", None):
+            with self.assertRaises(RuntimeError):
+                shared_runner(target)
+        self.run.assert_not_called()
+        self.usb = b""
+        with self.assertRaisesRegex(RuntimeError, "USB"):
+            self.driver()
+        self.usb = self.PHONE.encode()
+        for state in ({"pid": 321, "url": self.URL}, {"pid": 123, "url": self.URL + "x"}, {}):
+            self.state.write_text(json.dumps(state))
+            with self.assertRaises(RuntimeError):
+                self.driver()
+        self.http.assert_not_called()
+
+    def test_rejects_invalid_or_remote_endpoints_without_disclosure(self):
+        import os
+        for url in ("", self.URL.replace("127.0.0.1", "192.0.2.1"),
+                    self.URL + "?secret", self.URL + "/../status",
+                    self.URL.replace(self.PREFIX, ""), self.URL.replace("56789", "70000")):
+            self.state.write_text(json.dumps({"pid": 123, "url": url}))
+            with patch.dict(os.environ, WDA_URL=url), self.assertRaises(RuntimeError) as exc:
+                self.driver()
+            self.assertNotIn(self.PREFIX, str(exc.exception))
+        self.http.assert_not_called()
+
+    def test_busy_missing_session_id_or_redirect_never_creates_session(self):
+        driver = self.driver()
+        IOSTests.replies(self, dict(self.IDLE, sessionId=SID), {"value": {"ready": True}})
+        for code in (200, 200, 302):
+            self.response.status = code
+            with self.assertRaises(RuntimeError):
+                driver.launch()
+            driver.close()
+        self.assertEqual([c.args[0] for c in self.conn.request.call_args_list], ["GET"] * 3)

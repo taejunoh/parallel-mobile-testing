@@ -230,9 +230,26 @@ Check `test_status` and `cleanup_status` separately when a run is blocked. Inval
 
 ## Verification
 
-The new change assertions, managed boot and cleanup, report comparison and masking have local automated coverage. Live device verification of those additions is **Untested**. The device results below describe earlier runs.
+### Live replay checks · 2026-12-28
 
-**Phone connections.** Both connection checks returned READY on physical phones. The USB iPhone reused an idle shared WDA runner. Android reused an existing local tunnel and found it again from its cached address. Automated tests simulated reconnecting after a dropped connection. Forced disconnects and physical UI replay remain **Untested** on hardware.
+All four targets passed a screen transition and returned FAIL for a deliberately wrong visible count. The checks used local Python replay with screenshots disabled. Settings checks opened pages and used temporary search text without changing preferences.
+
+| Environment | Verified on the target |
+| --- | --- |
+| iOS 26.5 Simulator · WDA 17.3.2 | Opened General and found About. A separate run entered a search query and detected its changed value. Both runs booted a stopped simulator and confirmed shutdown. A dedicated WDA process started separately after boot. |
+| Android 14 emulator · API 34 | A seven-step fixture tested input, a 1.2-second delayed save and all four new assertions. A stale destination blocked the tap. The runner reused a running instance and the owning process confirmed shutdown after the run. |
+| USB iPhone · iOS 27.3.1 | Shared WDA verified a changed search value, cleared the query and opened General. The search field and its icon shared a label. The runner selected the editable field and left WDA idle. |
+| Wireless Android 17 phone | Reused the existing paired ADB connection and opened Network & internet. UI Automator exposed the search hint as text, so the runner correctly refused to type. A separate ADB input check entered and cleared a synthetic query. Replay verified its exact text and field count. |
+
+The saved iOS and emulator input reports masked the synthetic values. No PNGs were saved. On Android, ADB briefly listed a stopped emulator as offline. The runner now waits up to ten seconds for the entry to disappear without issuing a second stop. A repeat cold boot and shutdown passed.
+
+Comparing emulator reports from deliberately different fixture states yielded REGRESSION and IMPROVED in opposite directions. Changing the plan yielded CONDITIONS_CHANGED. These controls exercise classification without establishing a build regression.
+
+Forced hardware disconnects, automatic typing into a blank physical Android field and simultaneous test and cleanup failures on hardware remain **Untested**. Automated tests cover overlapping failures.
+
+### Earlier checks
+
+**Phone connections.** Both physical connection checks returned READY. The iPhone reused an idle shared USB runner. Android found a previously verified local tunnel from its cached endpoint. Automated tests also simulated recovery after a dropped connection.
 
 **Paired tests.** The native runner passed all five PairProbe phases on an iPhone 17 and Apple Watch Series 11 simulator pair with Xcode 27.2. The table below covers earlier iOS Simulator and Android Emulator checks. It does not measure watchOS natural-language routing.
 

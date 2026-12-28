@@ -190,6 +190,18 @@ class IOSTests(unittest.TestCase):
             self.assertEqual(calls[-1].args[:2], ("POST", path + "/value"))
             self.assertEqual(json.loads(calls[-1].args[2]), {"text": "서울 ☕️"})
 
+    def test_search_icon_does_not_match_as_an_editable_field(self):
+        driver = IOS(UDID, APP, 8100)
+        driver.session = SID
+        field = self.input_node(type="SearchField", label="Search", rawIdentifier=None)
+        tree = {"type": "Application", "children": [field, dict(field, type="Image")]}
+        element = {"element-6066-11e4-a52e-4f735466cecf": UDID}
+        ok = {"value": None}
+        self.replies(ACTIVE, {"value": tree}, {"value": [element]}, {"value": "Search"},
+                     ACTIVE, ok, ACTIVE, ok)
+        driver.enter_text("label", "Search", "Sample")
+        self.assertEqual(self.conn.request.call_args.args[1], f"/session/{SID}/element/{UDID}/value")
+
     def test_input_rejects_unsafe_targets_and_control_keys(self):
         driver = IOS(UDID, APP, 8100)
         driver.session = SID

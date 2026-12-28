@@ -25,7 +25,7 @@ Each assertion uses a fresh visible tree. Multiple assertions following an actio
 | `expect` | At least one visible node matches. |
 | `expectAbsent` | No visible node matches. This alone does not establish that a spinner ever appeared. |
 | `expectTransition` | The source was visible and the destination absent before the action. The destination then appears and the source disappears. |
-| `expectChanged` | One stable ID exposes a different string after the action. Use `label` on either platform or `value` for nonsecure editable iOS fields. An ambiguous or unreadable field blocks verification. |
+| `expectChanged` | Use a stable ID for a changed `label` on either platform. For a changed `value` on iOS, use an ID or a stable label that identifies one nonsecure editable field. A decorative icon sharing the label is ignored. An ambiguous or unreadable field blocks verification. |
 | `expectCount` | Exactly the given nonnegative number of visible nodes match, including duplicates. |
 
 The scope is the current readable accessibility tree. Off-screen content and secure fields may be omitted. Empty or unlabeled trees cannot prove absence. Check independent data when verifying persistence or delivery.

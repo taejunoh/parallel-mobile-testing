@@ -256,7 +256,7 @@ class IOS:
         key = "rawIdentifier" if field == "id" else "label"
         try:
             matches = [n for n in _visible_nodes(self._command("/source?format=json"))
-                       if n.get(key) == value]
+                       if n.get(key) == value and n["type"].removeprefix("XCUIElementType") in _EDITABLE]
             if len(matches) != 1 or matches[0].get("isEnabled") not in _TRUE:
                 raise RuntimeError("Expected one visible enabled input")
             kind = matches[0]["type"].removeprefix("XCUIElementType")

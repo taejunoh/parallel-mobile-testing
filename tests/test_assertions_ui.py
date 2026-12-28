@@ -60,6 +60,22 @@ class AssertionsTests(unittest.TestCase):
         for path in self.folder.iterdir():
             self.assertNotIn("private", path.read_text())
 
+    def test_search_field_shares_label_with_icon(self):
+        target = {"label": "Search"}
+        icon = dict(target, x=1, y=1)
+        field = dict(target, x=2, y=2, value="")
+        steps = [{"input": {"target": target, "text": "sample"}},
+                 {"expectChanged": {"target": target, "field": "value"}}]
+        self.assertEqual(self.replay_steps(steps, [[icon, field], [icon, dict(field, value="sample")]]),
+                         "PASS")
+        self.driver.enter_text.assert_called_once_with("label", "Search", "sample")
+        self.driver.reset_mock()
+        with self.assertRaisesRegex(RuntimeError, "Ambiguous"):
+            self.replay_steps(steps, [[icon, field, dict(field, y=3)]])
+        self.driver.enter_text.assert_not_called()
+        with self.assertRaises(ValueError):
+            validate(dict(persona="Tester", goal="Search", steps=steps), "android")
+
     def test_label_change_after_input(self):
         steps = [{"input": {"target": {"id": "field"}, "text": "sample"}},
                  {"expectChanged": {"target": {"id": "field"}, "field": "label"}}]

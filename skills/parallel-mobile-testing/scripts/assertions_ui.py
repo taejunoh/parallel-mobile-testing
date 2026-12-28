@@ -66,7 +66,8 @@ def validate(plan, platform=None):
                     or query["field"] not in ("label", "value")):
                 raise ValueError("Specify a target and a label or value field")
             _selector(query["target"])
-            if "id" not in query["target"] or (platform == "android" and query["field"] == "value"):
+            if (("id" not in query["target"] and query["field"] != "value")
+                    or (platform == "android" and query["field"] == "value")):
                 raise ValueError("Use a stable id and an available field. Android exposes label.")
         elif op in ("expect", "tap", "expectAbsent"):
             _selector(query)
@@ -97,6 +98,8 @@ def _hits(nodes, selector):
 
 def _field(nodes, query):
     matches = _hits(nodes, query["target"])
+    if query["field"] == "value":
+        matches = [node for node in matches if "value" in node]
     if len(matches) != 1 or not isinstance(matches[0].get(query["field"]), str):
         raise RuntimeError("Change assertion requires one target with a readable field")
     return matches[0][query["field"]]
@@ -130,6 +133,9 @@ def _match(op, query, before, nodes):
     if op in ("input", "scroll"):
         # Wait for the actual input field. The driver rechecks writability before typing.
         targets = _hits(nodes, query["target"]) if op == "input" else nodes
+        if op == "input" and any("value" in n for n in targets):
+            # The iOS driver exposes value only for nonsecure native input fields.
+            targets = [n for n in targets if "value" in n]
         if op == "input" and len(targets) > 1:
             raise RuntimeError("Ambiguous input target")
         return bool(targets), [(n.get("id"), n.get("label"), n.get("x"), n.get("y")) for n in targets]

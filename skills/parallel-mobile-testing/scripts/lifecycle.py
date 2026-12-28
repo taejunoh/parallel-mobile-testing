@@ -150,8 +150,13 @@ def _android(job, state):
         # Signal only our own live child. Never send emu kill to a recycled serial.
         proc.terminate()
         proc.wait(timeout=30)
-        if serial in server.emulators():
-            raise RuntimeError("Emulator shutdown unconfirmed")
+        # ADB may briefly keep a stale transport after the owned child exits.
+        # Observe only. A reused port must never trigger another termination.
+        deadline = time.monotonic() + 10
+        while serial in server.emulators():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Emulator shutdown unconfirmed")
+            time.sleep(0.25)
     return stop
 
 

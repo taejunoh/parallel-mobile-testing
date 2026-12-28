@@ -104,6 +104,26 @@ class LifecycleTests(unittest.TestCase):
                 self.fail()
         self._launch.assert_not_called()
 
+    @patch("lifecycle.time.sleep")
+    def test_delayed_transport_removal(self, sleep):
+        live = {"emulator-5554": "device"}
+        self.server.emulators.side_effect = [{}, live, live, live, {"emulator-5554": "offline"}, {}]
+        with managed(self.android, self.report):
+            pass
+        self.assertEqual(sleep.call_count, 2)
+        self.child.terminate.assert_called_once()
+        self.assertEqual(self.report["lifecycle"]["cleanup"], "STOPPED")
+
+    @patch("lifecycle.time.monotonic", side_effect=[0, 1, 12])
+    def test_reused_emulator_port_times_out_without_another_kill(self, clock):
+        live = {"emulator-5554": "device"}
+        self.server.emulators.side_effect = [{}, live, live, live]
+        with managed(self.android, self.report):
+            pass
+        self.child.terminate.assert_called_once()
+        self.assertEqual(self.report["cleanup_status"], "BLOCKED")
+        self.assertEqual(self.report["lifecycle"]["cleanup"], "UNCONFIRMED")
+
     def test_new_emulator_terminates_only_its_process(self):
         live = {"emulator-5554": "device"}
         self.server.emulators.side_effect = [{}, live, live, {}]

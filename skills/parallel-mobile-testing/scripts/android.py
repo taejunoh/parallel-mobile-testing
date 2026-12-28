@@ -250,11 +250,18 @@ class Android:
     def _nodes(self):
         self._foreground()
         path = f"/data/local/tmp/qa-{uuid.uuid4().hex}.xml"
+        captured = False
         try:
             self._adb("shell", "uiautomator", "dump", path)
             xml = self._adb("exec-out", "cat", path)
+            captured = True
         finally:
-            self._adb("shell", "rm", "-f", path)
+            try:
+                self._adb("shell", "rm", "-f", path)
+            except RuntimeError as exc:
+                self.cleanup_error = exc
+                if captured:
+                    raise RuntimeError("UI dump cleanup incomplete") from exc
         try:
             root = ET.fromstring(xml)
         except ET.ParseError as exc:

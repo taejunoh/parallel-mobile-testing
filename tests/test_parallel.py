@@ -65,7 +65,7 @@ class MatrixTests(unittest.TestCase):
     @patch("qa.time.sleep")
     def test_operations(self, sleep):
         driver = Mock()
-        driver.snapshot.return_value = (b"png", [{"label": "Result Finch 42"}])
+        driver.snapshot.return_value = (b"png", [{"id": "query"}, {"label": "Result Finch 42"}])
         events = []
         self.assertEqual(replay(driver, self.plan, self.folder, events), "PASS")
         driver.scroll.assert_called_once_with("down")

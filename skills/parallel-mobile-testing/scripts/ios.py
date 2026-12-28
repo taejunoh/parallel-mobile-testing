@@ -198,7 +198,10 @@ class IOS:
             self._foreground()
             self._command("/appium/settings", {"settings": {"screenshotQuality": 0}})
         except Exception:
-            self.close()
+            try:
+                self.close()
+            except Exception as exc:
+                self.cleanup_error = exc
             raise
 
     def visible_nodes(self):

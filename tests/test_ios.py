@@ -93,6 +93,16 @@ class IOSTests(unittest.TestCase):
             driver.tap(1, 2)
         self.assertEqual(self.conn.request.call_args.args[0], "GET")
 
+    def test_launch_error_survives_failed_cleanup(self):
+        driver = IOS(UDID, APP, 8100)
+        self.replies(STATUS, {"sessionId": SID, "value": {}},
+                     {"value": {"bundleId": "org.other"}}, STATUS)
+        with self.assertRaisesRegex(RuntimeError, "foreground"):
+            driver.launch()
+        self.assertIn("ownership", str(driver.cleanup_error))
+        driver.close()
+        self.assertEqual(self.conn.request.call_args.args[0], "GET")
+
     def test_close_never_deletes_missing_or_replaced_session(self):
         for status in (STATUS, {"value": {}}, dict(STATUS, sessionId=UDID)):
             with self.subTest(status=status):

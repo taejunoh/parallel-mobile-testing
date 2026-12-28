@@ -1,7 +1,9 @@
 """Replay a reviewed scenario against a selected local device. Python 3.10+."""
 
 import argparse
+import hashlib
 import re
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import fcntl
@@ -14,123 +16,11 @@ import tempfile
 import time
 from contextlib import contextmanager, ExitStack
 
-
-def validate(plan, platform=None):
-    if not isinstance(plan, dict) or set(plan) != {"persona", "goal", "steps"}:
-        raise ValueError("Expected persona, goal and steps")
-    for key in ("persona", "goal"):
-        if not isinstance(plan[key], str) or not plan[key].strip():
-            raise ValueError("Persona and goal must be nonempty text")
-    steps = plan["steps"]
-    if not isinstance(steps, list) or not 1 <= len(steps) <= 50:
-        raise ValueError("Provide 1 to 50 steps per scenario")
-    for step in steps:
-        if not isinstance(step, dict) or len(step) != 1:
-            raise ValueError("Provide one operation per step")
-        op, query = next(iter(step.items()))
-        if op == "scroll":
-            if query not in ("down", "up"):
-                raise ValueError("Scroll down or up")
-            continue
-        if op == "input":
-            if not isinstance(query, dict) or set(query) != {"target", "text"}:
-                raise ValueError("Input needs target and text")
-            text = query["text"]
-            if (
-                not isinstance(text, str)
-                or not text.strip()
-                or len(text) > 128
-                or not text.isprintable()
-            ):
-                raise ValueError("Use 1-128 printable characters of synthetic text")
-            if platform == "android" and not re.fullmatch("[a-zA-Z0-9 ]+", text):
-                raise ValueError("Android accepts ASCII letters, digits and spaces")
-            query = query["target"]
-        elif op not in ("tap", "expect"):
-            raise ValueError("Unknown operation")
-        if not isinstance(query, dict) or len(query) != 1:
-            raise ValueError("Provide a single selector")
-        field, value = next(iter(query.items()))
-        if (
-            field not in ("label", "id")
-            or not isinstance(value, str)
-            or not value.strip()
-        ):
-            raise ValueError("Select an exact, nonempty label or id")
-    if "expect" not in steps[-1]:
-        raise ValueError("Finish with a visible expectation")
-
-
-def capture(driver, folder, index, include_ui_text=False, no_screenshots=False):
-    if no_screenshots:
-        nodes = driver.visible_nodes()
-    else:
-        png, nodes = driver.snapshot()
-        (folder / f"{index:02}.png").write_bytes(png)
-    # Match against the original nodes in memory. Only persist UI strings on opt-in.
-    evidence = nodes if include_ui_text else [
-        {k: n[k] for k in ("x", "y") if type(n.get(k)) is int}
-        for n in nodes
-    ]
-    (folder / f"{index:02}.json").write_text(
-        json.dumps(evidence, indent=2)
-    )
-    return nodes
-
-
-def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False, no_screenshots=False):
-    if plan is None:
-        capture(driver, folder, 0, include_ui_text, no_screenshots)
-        return "INSPECTED"
-    for index, step in enumerate(plan["steps"], 1):
-        op, query = next(iter(step.items()))
-        event = {"step": index, **step, "result": "BLOCKED"}
-        events.append(event)
-        if op == "scroll":
-            capture(driver, folder, index, include_ui_text, no_screenshots)
-            driver.scroll(query)
-            time.sleep(0.8)
-            event["result"] = "SCROLLED"
-            continue
-        if op == "input":
-            field, value = next(iter(query["target"].items()))
-            event["input"] = {"target": query["target"]}
-            capture(driver, folder, index, include_ui_text, no_screenshots)
-            driver.enter_text(field, value, query["text"])
-            event["result"] = "ENTERED"
-            time.sleep(0.6)
-            continue
-        field, value = next(iter(query.items()))
-        deadline = time.monotonic() + wait
-        while True:
-            nodes = capture(driver, folder, index, include_ui_text, no_screenshots)
-            hits = [node for node in nodes if node.get(field) == value]
-            if hits or time.monotonic() >= deadline:
-                break
-            time.sleep(0.4)
-        if not hits:
-            if not nodes:
-                raise RuntimeError(
-                    "No readable nodes. Check the driver and foreground app."
-                )
-            if op == "expect":
-                events[-1]["result"] = "FAIL"
-                return "FAIL"
-            raise RuntimeError("Tap target missing. Inspect the last capture.")
-        if op == "tap":
-            points = {(h["x"], h["y"]) for h in hits}
-            if len(points) != 1:
-                raise RuntimeError("Ambiguous target. Use a unique selector.")
-            driver.tap(*points.pop())
-            time.sleep(0.6)
-        events[-1]["result"] = "MATCHED" if op == "expect" else "TAPPED"
-    return "PASS"
+from assertions_ui import capture, replay, validate
 
 
 @contextmanager
 def exclusive(root, device):
-    import hashlib
-
     lock = root / (hashlib.sha256(device.lower().encode()).hexdigest() + ".lock")
     with lock.open("a") as handle:
         try:
@@ -144,14 +34,14 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def read_job(raw, base, require_plan=True, allow_usb=False, *, wireless=False, shared=False):
+def read_job(raw, base, require_plan=True, allow_usb=False, *, wireless=False, shared=False, manage_virtual=False):
     if not isinstance(raw, dict) or set(raw) - {
         "platform",
         "device",
         "app",
         "plan",
         "port",
-        "usb",
+        "usb", "avd", "build", "os_version",
     }:
         raise ValueError("Unexpected job fields")
     platform = raw.get("platform")
@@ -195,20 +85,41 @@ def read_job(raw, base, require_plan=True, allow_usb=False, *, wireless=False, s
         plan = json.loads(source.read_text(encoding="utf-8"))
         validate(plan, platform)
     job = dict(platform=platform, device=device, app=app, port=port, plan=plan, usb=usb)
+    for field in ("build", "os_version"):
+        if field in raw:
+            label = raw[field]
+            if not isinstance(label, str) or not label.isprintable() or not label.strip() or len(label) > 128:
+                raise ValueError("Expected a short printable build or OS version")
+            job[field] = label.strip()
+    if "avd" in raw and not (manage_virtual and platform == "android"):
+        raise ValueError("AVD selection requires managed virtual Android")
+    if manage_virtual:
+        if usb or wireless or shared:
+            raise ValueError("Virtual lifecycle cannot manage hardware")
+        if platform == "android":
+            avd = raw.get("avd")
+            if not isinstance(avd, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", avd):
+                raise ValueError("Supply an existing Android AVD name")
+            number = device.removeprefix("emulator-")
+            if len(number) != 4 or not 5554 <= int(number) <= 5682 or int(number) % 2:
+                raise ValueError("Select an even Android emulator port from 5554 to 5682")
+            job["avd"] = avd
+        job["manage_virtual"] = True
     if shared or wireless:
         job["transport"] = "shared-wda" if shared else "wireless"
     return job
 
 
-def read_matrix(path, allow_usb=False):
+def read_matrix(path, allow_usb=False, *, manage_virtual=False, serialize=False):
     runs = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(runs, list) or not runs:
         raise ValueError("Supply a nonempty JSON array of jobs")
-    jobs = [read_job(row, path.parent, allow_usb=allow_usb) for row in runs]
+    jobs = [read_job(row, path.parent, allow_usb=allow_usb, manage_virtual=manage_virtual) for row in runs]
     devices = [j["device"].lower() for j in jobs]
     ports = [j["port"] for j in jobs if j["platform"] == "ios"]
-    if len(set(devices)) != len(devices) or len(set(ports)) != len(ports):
-        raise ValueError("Jobs require distinct devices and distinct WDA ports")
+    avds = [j["avd"].lower() for j in jobs if "avd" in j]
+    if not serialize and any(len(set(keys)) != len(keys) for keys in (devices, ports, avds)):
+        raise ValueError("Jobs require distinct devices and distinct WDA ports and AVDs")
     return jobs
 
 
@@ -228,52 +139,122 @@ def connect(job):
     return Android(job["device"], job["app"])
 
 
-def run_job(job, folder, root):
-    events = []
-    plan = job["plan"]
-    report = {k: job[k] for k in ("platform", "device", "app")}
-    if job.get("check_connection"):
-        report.pop("app")
-        report["check_connection"] = True
-    if job.get("transport"):
-        report.update(device="redacted", transport=job["transport"])
-    report.update(utc=timestamp(), status="BLOCKED", events=events, usb=job.get("usb", False) or job.get("transport") == "shared-wda")
+def digest(data):
+    encoded = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def redact(value, secrets):
+    if isinstance(value, dict):
+        return {k: redact(v, secrets) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact(v, secrets) for v in value]
+    if isinstance(value, str) and secrets:
+        return re.sub("|".join(map(re.escape, secrets)), "[redacted]", value)
+    return value
+
+
+def explain(exc):
+    if isinstance(exc, (RuntimeError, OSError, ValueError)):
+        return str(exc) or type(exc).__name__
+    return f"Unexpected driver failure ({type(exc).__name__})"
+
+
+def cleanup_error(report, exc):
+    report["cleanup_status"] = "BLOCKED"
+    report.setdefault("cleanup_errors", []).append(explain(exc))
+
+
+def execute(job, report, folder):
+    driver = connect(job)
     try:
-        if plan:
-            report.update(persona=plan["persona"], goal=plan["goal"])
-            (folder / "plan.json").write_text(
-                json.dumps(plan, indent=2, ensure_ascii=False)
-            )
-        with ExitStack() as stack:
-            stack.enter_context(exclusive(root, job["device"]))
-            if job["platform"] == "ios" and job.get("transport") != "shared-wda":
-                stack.enter_context(exclusive(root, f"wda:{job['port']}"))
-            driver = connect(job)
+        if job.get("check_connection"):
+            if job["platform"] == "ios":
+                driver.check_connection()
+            report["test_status"] = "READY"
+            return
+        driver.launch()
+        report["actions_started"] = timestamp()
+        try:
+            report["test_status"] = replay(
+                driver, job["plan"], folder, report["events"],
+                include_ui_text=job.get("include_ui_text", False),
+                no_screenshots=job.get("no_screenshots", False))
+        finally:
+            report["actions_finished"] = timestamp()
+    finally:
+        if hasattr(driver, "close"):
             try:
-                if job.get("check_connection"):
-                    if job["platform"] == "ios":
-                        driver.check_connection()
-                    report["status"] = "READY"
-                    return report
-                driver.launch()
-                report["actions_started"] = timestamp()
-                status = replay(driver, plan, folder, events,
-                                include_ui_text=job.get("include_ui_text", False),
-                                no_screenshots=job.get("no_screenshots", False))
-                report["actions_finished"] = timestamp()
-            finally:
-                if hasattr(driver, "close"):
-                    driver.close()
-            report["status"] = status
-    except (RuntimeError, OSError, ValueError) as exc:
-        report["error"] = str(exc)
+                driver.close()
+                report["cleanup_status"] = "PASS"
+            except Exception as exc:
+                cleanup_error(report, exc)
+        # Launch and UI capture may have attempted their own cleanup.
+        if isinstance(getattr(driver, "cleanup_error", None), Exception):
+            cleanup_error(report, driver.cleanup_error)
+
+
+def run_job(job, folder, root):
+    plan = job["plan"]
+    device = job["device"]
+    platform = job["platform"]
+    physical = bool(job.get("usb") or job.get("transport"))
+    report = dict(run_id=uuid.uuid4().hex, platform=platform, utc=timestamp(),
+                  device="redacted" if physical or platform == "ios" else device,
+                  device_key=digest([platform, device.lower() if platform == "ios" else device, job.get("avd")]),
+                  usb=job.get("usb", False) or job.get("transport") == "shared-wda",
+                  test_status="BLOCKED", cleanup_status="NOT_NEEDED", events=[])
+    for key in ("transport", "build", "os_version"):
+        if key in job:
+            report[key] = job[key]
+    if job.get("check_connection"):
+        report["check_connection"] = True
+    else:
+        report["app"] = job["app"]
+    secrets = [device] if physical or platform == "ios" else []
+    if plan:
+        secrets.extend(step["input"]["text"] for step in plan["steps"] if "input" in step)
+        secrets.sort(key=len, reverse=True)
+        report.update(persona=plan["persona"], goal=plan["goal"], plan_digest=digest(plan))
+    try:
+        if job.get("blocked_by_cleanup"):
+            raise RuntimeError("A previous job could not confirm cleanup of this resource")
+        if plan:
+            saved = plan if job.get("include_plan_text") else redact(plan, secrets)
+            if not job.get("include_plan_text"):
+                for step in saved["steps"]:
+                    if "input" in step:
+                        step["input"]["text"] = None  # Never replay a placeholder as real text.
+            (folder / "plan.json").write_text(json.dumps(saved, indent=2, ensure_ascii=False))
+        with ExitStack() as stack:
+            stack.enter_context(exclusive(root, device))
+            if platform == "ios" and job.get("transport") != "shared-wda":
+                stack.enter_context(exclusive(root, f"wda:{job['port']}"))
+            if job.get("manage_virtual"):
+                from lifecycle import managed
+                if job.get("avd"):
+                    stack.enter_context(exclusive(root, "avd:" + job["avd"]))
+                stack.enter_context(managed(job, report))
+            try:
+                execute(job, report, folder)
+            except Exception as exc:
+                report["error"] = explain(exc)
     except Exception as exc:
-        report["error"] = f"Unexpected driver failure ({type(exc).__name__})"
+        if "error" in report or report["test_status"] != "BLOCKED":
+            cleanup_error(report, exc)
+        else:
+            report["error"] = explain(exc)
     finally:
         report["finished"] = timestamp()
-        (folder / "report.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2)
-        )
+        report["status"] = ("BLOCKED" if report["cleanup_status"] == "BLOCKED"
+                            else report["test_status"])
+        for key in ("error", "cleanup_errors", "persona", "goal"):
+            if key in report:
+                report[key] = redact(report[key], secrets)
+        for event in report["events"]:
+            for key in event.keys() - {"result", "step"}:
+                event[key] = redact(event[key], secrets)
+        (folder / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     return report
 
 
@@ -281,8 +262,24 @@ def parallel(jobs, workers, folder, root):
     paths = [folder / f"{i:02}-{job['platform']}" for i, job in enumerate(jobs, 1)]
     for path in paths:
         path.mkdir(mode=0o700)
+    # A serialized retry cannot assume a resource was released after a cleanup failure.
+    blocked = set()
+
+    def submit_job(job, path):
+        if workers != 1:
+            return run_job(job, path, root)
+        resources = {("device", job["device"].lower())}
+        if job["platform"] == "ios":
+            resources.add(("port", job["port"]))
+        if job.get("avd"):
+            resources.add(("avd", job["avd"].lower()))
+        result = run_job(dict(job, blocked_by_cleanup=bool(resources & blocked)), path, root)
+        if result["cleanup_status"] == "BLOCKED":
+            blocked.update(resources)
+        return result
+
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        pending = [pool.submit(run_job, j, path, root) for j, path in zip(jobs, paths)]
+        pending = [pool.submit(submit_job, j, path) for j, path in zip(jobs, paths)]
         rows = []
         for future, path in zip(pending, paths):
             report = future.result()
@@ -327,6 +324,8 @@ def main():
     for platform in ("android", "ios"):
         sub = commands.add_parser(platform)
         sub.add_argument("--device", required=True)
+        sub.add_argument("--build", help="Verified installed build label for comparison")
+        sub.add_argument("--os-version", help="Verified device OS version for comparison")
         sub.add_argument("--app")
         sub.add_argument("--check-connection", action="store_true",
                          help="Verify wireless Android or shared WDA without launching an app")
@@ -336,11 +335,21 @@ def main():
                                         help="Use the approved USB iPhone via wda-shared run")
     commands.choices["android"].add_argument("--wireless", action="store_true",
                                             help="Reconnect the approved Android hardware serial")
+    commands.choices["android"].add_argument("--avd", help="Existing AVD name for --manage-virtual")
     multi = commands.add_parser("parallel", help="Run independent reviewed plans")
+    multi.add_argument("--serialize-conflicts", action="store_true",
+                       help="Permit repeated targets and run the matrix in order")
     multi.add_argument("--matrix", type=Path, required=True)
     multi.add_argument("--jobs", type=int, choices=range(1, 9), default=2)
     for command in (commands.choices["ios"], commands.choices["android"], multi):
-        command.add_argument("--no-screenshots", action="store_true",
+        command.add_argument("--manage-virtual", action="store_true",
+                             help="Manage dedicated existing virtual devices only")
+        command.add_argument("--include-plan-text", action="store_true",
+                             help="Keep synthetic input in the private plan copy")
+        images = command.add_mutually_exclusive_group()
+        images.add_argument("--screenshots", action="store_true",
+                            help="Allow PNG evidence even for plans with synthetic input")
+        images.add_argument("--no-screenshots", action="store_true",
                              help="Skip PNG evidence on every device. Keep selector matching.")
         command.add_argument("--include-ui-text", action="store_true",
                              help="Save untrusted UI strings in local JSON for selector discovery.")
@@ -356,7 +365,10 @@ def main():
         parser.error("Choose a local, non-synced Developer directory")
     try:
         if args.platform == "parallel":
-            jobs = read_matrix(args.matrix, allow_usb=args.usb)
+            jobs = read_matrix(args.matrix, allow_usb=args.usb, manage_virtual=args.manage_virtual,
+                               serialize=args.serialize_conflicts)
+            if args.serialize_conflicts:
+                args.jobs = 1
         else:
             shared = getattr(args, "shared_wda", False)
             wireless = getattr(args, "wireless", False)
@@ -367,16 +379,21 @@ def main():
                 parser.error("--app is required for replay or inspection")
             raw = dict(platform=args.platform, device=args.device, port=args.port,
                        app=args.app or "local.preflight", usb=getattr(args, "usb", False))
+            for field in ("avd", "build", "os_version"):
+                if getattr(args, field, None) is not None:
+                    raw[field] = getattr(args, field)
             if args.plan is not None:
                 raw["plan"] = args.plan
             job = read_job(raw, Path.cwd(), False, allow_usb=raw["usb"],
-                           shared=shared, wireless=wireless)
+                           shared=shared, wireless=wireless, manage_virtual=args.manage_virtual)
             job["check_connection"] = args.check_connection
             if shared and os.environ.get("PMT_SHARED_CHILD") != "1":
                 return run_shared(job["device"])
         for target in jobs if args.platform == "parallel" else [job]:
+            target["include_plan_text"] = args.include_plan_text
             target["include_ui_text"] = args.include_ui_text
-            target["no_screenshots"] = args.no_screenshots
+            has_input = any("input" in step for step in (target["plan"] or {}).get("steps", []))
+            target["no_screenshots"] = args.no_screenshots or (has_input and not args.screenshots)
     except RuntimeError as exc:
         print("BLOCKED", exc)
         return 2
@@ -391,6 +408,9 @@ def main():
     else:
         report = run_job(job, folder, root)
     print(report["status"], folder, report.get("error", ""))
+    for row in report.get("runs", [report]):
+        if row.get("cleanup_status") == "BLOCKED":
+            print("Test", row["test_status"], "cleanup BLOCKED", *row.get("cleanup_errors", []))
     return {"FAIL": 1, "BLOCKED": 2}.get(report["status"], 0)
 
 

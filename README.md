@@ -76,6 +76,14 @@ The default runs eight cases against a disposable SQLite fixture. It simulates 1
 
 [Connect your own queue](skills/parallel-mobile-testing/references/offline.md) with a reviewed local Python adapter. Add `--repeat 3` for unattended runs. Reports keep virtual results separate from simulator and hardware results. Only a dedicated device test can check physical disconnection and OS background behavior.
 
+## From Codex Cloud Preview to an iOS test
+
+If you're already using Codex Cloud, try an iPhone or iPad screen in the browser and record what happened. Then reproduce the same steps on a Mac with the matching source changes and test data. A preview opened on an iPhone still counts as a browser observation. Only the native run can establish a simulator or device result.
+
+[Check preview compatibility](skills/parallel-mobile-testing/references/cloud-preview.md) · [Follow the Pine Ridge example](examples/cloud-preview.md)
+
+**Untested** with a live Cloud Preview. This workflow uses manual observations and the existing local runners.
+
 ## Get started
 
 Use a coding agent to plan a test or [replay a plan with Python alone](#with-python-alone). Local replay needs no model API key or cloud device account.

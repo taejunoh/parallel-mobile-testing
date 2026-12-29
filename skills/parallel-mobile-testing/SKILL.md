@@ -1,6 +1,6 @@
 ---
 name: parallel-mobile-testing
-description: Explore, reproduce and regression-test mobile app flows on iPhone, Apple Watch and Android. Run paired watchOS and iOS XCUITests, diagnose Watch developer connections, check mirrored edits with Vision, verify WatchConnectivity and physical recovery traces, reconnect an approved USB iPhone through shared WDA or a paired wireless Android through ADB, manage dedicated virtual devices, compare replay reports or test visible state changes. Use for unattended offline queue tests, retry, duplicate delivery, restart recovery, evidence summaries, scrolling, text entry, parallel device tests, persona-based mobile QA, broken navigation, layout, localization and accessibility checks.
+description: Explore, reproduce and regression-test mobile app flows on iPhone, Apple Watch and Android. Run paired watchOS and iOS XCUITests, diagnose Watch developer connections, check mirrored edits with Vision, verify WatchConnectivity and physical recovery traces, reconnect an approved USB iPhone through shared WDA or a paired wireless Android through ADB, manage dedicated virtual devices, compare replay reports or test visible state changes. Use for Codex Cloud Preview checks and reproducing SwiftUI browser observations on native iOS, unattended offline queue tests, retry, duplicate delivery, restart recovery, evidence summaries, scrolling, text entry, parallel device tests, persona-based mobile QA, broken navigation, layout, localization and accessibility checks.
 ---
 
 # Parallel Mobile Testing
@@ -9,6 +9,7 @@ Use the current conversation for reasoning. The Python runner checks exact selec
 
 ## Choose the runner
 
+- For an iPhone or iPad Codex Cloud Preview, follow [browser observation and native reproduction](references/cloud-preview.md) before device setup. Stop after observation for preview-only requests. Keep preview notes out of native reports and replay matrices. A task running remotely on a Mac follows the local rules below.
 - For unattended offline checks, virtual outages, lost acknowledgements, restart recovery, deduplication or combined reports, read [offline tests](references/offline.md). Use the fixture by default. Run only an explicitly approved project adapter. Separate fixture, project, simulator and physical evidence. These checks need no device setup.
 - For an approved USB iPhone with a shared WDA broker or a paired wireless Android, follow [physical reconnection](references/setup.md#physical-reconnection) before UI replay. Reuse the existing approval and connection across sessions. Attempt automatic recovery before requesting missing connection details. Never guess a target or repeat a partially executed plan.
 - For Apple Watch, paired WatchConnectivity or native iPhone XCUITests, use [native Apple UI tests](references/apple.md). These run a reviewed Xcode test target. The native runner has its own evidence and hardware requirements.

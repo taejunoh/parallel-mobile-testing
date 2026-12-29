@@ -1,5 +1,7 @@
 # Compare two UI replays
 
+Keep [Cloud Preview observations](cloud-preview.md) outside this comparison. Never invent a device, OS or build for a browser session. If a bug first appeared in preview, collect native replays before and after the fix to check for a regression.
+
 Use a previous and a latest local `qa.py` report for the same reviewed scenario. Pass each job's verified app build and OS version during collection with `--build` and `--os-version`, or `build` and `os_version` strings in the matrix. These are operator declarations. Check them against the installed app and device before comparing. Verify the same account, fixture and starting state. For an unmanaged Android emulator, verify the AVD independently because a port can be reused by a different image.
 
 ```sh

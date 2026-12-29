@@ -1,14 +1,26 @@
-# Reproduce a missing saved trail on iPhone
+# Check a saved trail in Codex Cloud Preview
 
-This is a hypothetical walkthrough. It assumes you have a compatible app and a synthetic Pine Ridge fixture. The [replay plan](save-trail.json) contains only the steps. See the [Cloud Preview guide](../skills/parallel-mobile-testing/references/cloud-preview.md) for scope and limitations.
+We used Chrome to open a private iOS preview from a Codex Cloud task. The task created a standalone SwiftUI sample with one synthetic trail and an in-memory saved flag. No repository was connected.
 
-## Browser observation
+## Repeat the browser check
 
-Start as a weekend hiker with Pine Ridge visible and no saved trails. Tap **View trail**, then **Save trail**. Suppose **Trail saved** appears, but after you tap **View saved**, the **Saved trails** screen is empty. You expected to see **Pine Ridge**. Record the discrepancy as a preview observation. Native iOS remains **Untested**.
+Open the preview in **Full window**. Follow the [browser guide](../skills/parallel-mobile-testing/references/cloud-preview.md) to locate the app inside the preview panel. Scope every check to the app and keep the same session throughout.
 
-## Reproduce on a Mac
+| Action | Observed in the live run |
+| --- | --- |
+| Select **View saved** on the start screen | **No saved trails** |
+| Select **Back** | **View trail** is available again |
+| Select **View trail** | Pine Ridge details include **Save trail** |
+| Select **Save trail** | **Trail saved** |
+| Select **View saved** | **Saved trails** contains exactly one **Pine Ridge** |
 
-1. Identify the previewed commit and any uncommitted changes. Record any preview-only stubs or sample data. Verify that the installed test build includes the same changes. If you cannot establish that match, label the run as a separate check.
+Browser automation completed this sequence in **Full window**. Loading delays and resets left the **Phone** check inconclusive. If the preview restarts, check the initial state again before repeating the disposable scenario. This sample does not test persistence.
+
+## Check a compatible native app on a Mac
+
+The [local replay plan](save-trail.json) starts at **View trail** and checks for the presence of **Pine Ridge**. The browser check also verified the initial empty state and counted the final matches. The recorded Outpost run uses a different app. Native testing of the cloud sample remains **Untested**.
+
+1. For a repository project, identify the previewed commit and any uncommitted changes. For a standalone sample, compare the exported source with the local copy. Record any preview-only stubs or sample data. Verify that the installed test build includes the same changes. If you cannot establish that match, label the run as a separate check.
 2. On an idle iOS simulator with WDA ready, start the English test build in the same fixture state. Review the plan against the app’s native accessibility labels. From the repository root, set the variables below to the verified simulator ID, bundle ID, WDA port, build and OS version.
 
 ```sh

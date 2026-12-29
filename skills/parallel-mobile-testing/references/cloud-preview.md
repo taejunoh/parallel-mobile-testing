@@ -2,13 +2,20 @@
 
 Use this guide when a task involves an [iPhone or iPad preview in Codex Cloud](https://help.openai.com/en/articles/20001545-using-codex-cloud). Choose the workflow by where the app runs. An iPhone can display a browser preview or control a Mac running Xcode. Android and Apple Watch need their own test paths.
 
-## Check one screen
+## Check a live preview
 
-1. In the existing cloud task, identify the source revision, pending changes, screen and expected behavior. Check whether the screen can start with synthetic data. For SwiftUI, inspect environment objects, data stores, package dependencies and any UIKit or hardware integrations the interaction needs.
-2. Ask Codex to show the screen in a preview. If a dependency prevents rendering, record the blocker. If a fixture or stub is used, name it and limit conclusions to what it exercises. A preview that cannot load gives no verdict on the native app.
-3. Try the agreed steps with disposable data. Record the starting state, actions, expected result and what actually appeared. Distinguish direct observations from user reports. If the preview is inaccessible, mark it untested. Keep private links, credentials and personal data out of notes.
+1. Identify the source revision and pending changes, or describe the standalone sample. Check SwiftUI dependencies, including data stores, environment objects and hardware integrations. Use synthetic data and document any stubs.
+2. Open the private preview from the authorized cloud task. Try the agreed actions manually or with connected browser automation. The Python device runner does not drive this view.
+3. For automation, inspect the current browser tree. Follow the preview panel through any nested frames to the app controls. Scope actions and assertions to the app so chat text cannot satisfy them. Use visible roles and labels. Rediscover frames after a reload instead of assuming a fixed depth, URL or screen position.
+4. Verify the initial state, each transition and the final result in one uninterrupted session. For the Pine Ridge sample, open **View saved** and confirm **No saved trails**. Choose **Back**, **View trail**, then **Save trail**. Wait for **Trail saved**, open **View saved**, and confirm **Saved trails** contains exactly one **Pine Ridge** and no empty-state message.
 
-For a preview-only request, stop here. Leave simulator and hardware results untested. Do not start WDA, boot a device or create a cloud job to fill the gap.
+## Handle loading and resets
+
+The Pine Ridge check encountered loading delays and resets in **Phone** mode. **Full window** completed the flow. If the viewer stalls, check the rendered screen before acting. A control in the browser tree may still be behind a loading overlay. If available, switch to **Full window** and recheck the starting state. Restart the scenario only when the fixture is safe to repeat. Never combine steps across resets or repeat an uncertain write.
+
+Record the mode, fixture, actions, expected and observed results, and any interruption. Keep an inconclusive Phone check separate from a successful Full window run. Distinguish your own checks from user or cloud agent reports. Leave inaccessible flows untested. Omit private links, credentials and personal data from shared evidence.
+
+For preview-only requests, stop here. Leave simulator and hardware checks untested.
 
 ## Reproduce on a Mac
 

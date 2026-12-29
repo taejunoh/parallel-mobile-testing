@@ -1,7 +1,7 @@
 <h1 align="center">parallel-mobile-testing</h1>
 
 <p align="center"><strong>Replay the same flow on iOS and Android in parallel.</strong><br>
-Check iPhone–Watch handoffs and investigate UI issues spotted in Codex Cloud Preview.</p>
+Check iPhone–Watch handoffs or use browser automation to test a SwiftUI flow in Codex Cloud Preview.</p>
 
 <p align="center">
   <a href="#install"><img src="assets/install.svg" alt="Install" height="40"></a>
@@ -14,7 +14,7 @@ Check iPhone–Watch handoffs and investigate UI issues spotted in Codex Cloud P
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-556177" alt="MIT license"></a>
   <a href="#install"><img src="https://img.shields.io/badge/python-3.10%2B-326893" alt="Python 3.10+"></a>
   <a href="#run-in-parallel"><img src="assets/replay.svg" alt="iOS and Android local replay"></a>
-  <a href="#from-codex-cloud-preview-to-an-ios-test"><img src="assets/preview.svg" alt="Codex Cloud Preview manual check"></a>
+  <a href="#from-codex-cloud-preview-to-an-ios-test"><img src="assets/preview.svg" alt="Codex Cloud Preview — one Full window flow verified"></a>
   <a href="https://repofinch.com/repos/taejunoh/parallel-mobile-testing"><img src="https://img.shields.io/badge/RepoFinch-b43e0d" alt="RepoFinch"></a>
   <a href="https://skills.sh/taejunoh/parallel-mobile-testing/parallel-mobile-testing"><img src="https://img.shields.io/badge/Skills.sh-383c49" alt="Skills.sh"></a>
 </p>
@@ -23,13 +23,13 @@ Check iPhone–Watch handoffs and investigate UI issues spotted in Codex Cloud P
 
 <a id="demo"></a>
 
-![An illustrated empty list in Codex Cloud Preview leads into a recorded local replay showing Pine Ridge on iOS and Android.](assets/demo.gif)
+![A reconstruction of the Full window check shows zero saved trails, then one Pine Ridge. A separate recording shows local iOS and Android tests.](assets/demo.gif)
 
-[Download the 25-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Follow the preview example](examples/cloud-preview.md) · [Read the test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
+[Download the 32-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Follow the preview example](examples/cloud-preview.md) · [Read the test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
 
-**What if a saved trail disappears in preview?** The first five seconds illustrate a hypothetical Codex Cloud Preview issue. The rest shows an existing local recording of Outpost, an offline demo app. Both iOS and Android show **Pine Ridge** in **Saved trails**.
+**0–12 s · Cloud Preview** — A reconstruction of the live browser check shows the saved list going from empty to one **Pine Ridge** entry. See the [observed steps and limitations](examples/cloud-preview.md).
 
-The two passes apply only to the recorded replay. The live preview remains **Untested**. Tap indicators and results are overlays. The final iOS frame is a screenshot from the same run.
+**12–32 s · Local replay** — An earlier recording shows a separate offline app, Outpost, on iOS and Android. Both passes belong to that run. Tap indicators and results are overlays. The final iOS frame is a screenshot from that run.
 
 ## iPhone and Apple Watch
 
@@ -81,11 +81,16 @@ The default runs eight cases against a disposable SQLite fixture. It simulates 1
 
 ## From Codex Cloud Preview to an iOS test
 
-If you're already using Codex Cloud, try an iPhone or iPad screen in the browser and record what happened. Then reproduce the same steps on a Mac with the matching source changes and test data. A preview opened on an iPhone still counts as a browser observation. Only the native run can establish a simulator or device result.
+We used browser automation in Chrome to test a standalone SwiftUI sample with synthetic, in-memory data. The skill guides the browser checks. The Python runner handles local device tests.
 
-[Check preview compatibility](skills/parallel-mobile-testing/references/cloud-preview.md) · [Follow the Pine Ridge example](examples/cloud-preview.md)
+| Preview mode | What we observed |
+| --- | --- |
+| **Full window** | **Verified** in one continuous run. The list started empty. After **Save trail**, the app showed **Trail saved** and exactly one **Pine Ridge** in **Saved trails**. |
+| **Phone** | **Inconclusive**. Loading delays and resets interrupted testing. |
 
-**Untested** with a live Cloud Preview. This workflow uses manual observations and the existing local runners.
+This check covers one sample in a desktop browser. Native builds of this sample, physical iPhones, iPads and persistence after reload remain **Untested**. To investigate a preview issue on a Mac, match the source changes and fixture before comparing behavior.
+
+[Run a browser check](skills/parallel-mobile-testing/references/cloud-preview.md) · [Follow the Pine Ridge example](examples/cloud-preview.md)
 
 ## Get started
 

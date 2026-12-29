@@ -24,13 +24,17 @@ Replay iOS and Android flows in parallel and verify iPhone–Watch handoffs.</p>
 
 <a id="demo"></a>
 
-![Python replay passed all 10 steps in Full window, Phone, Tablet and Foldable. An intentionally wrong count failed at step 9. A separate local run shows iOS and Android.](assets/demo.gif?v=four-modes)
+![Four recorded SwiftUI previews show Pine Ridge moving from an empty list to one saved trail. A separate check catches an incorrect count before the local iOS and Android replay.](assets/demo.gif?v=live-replay)
 
-[Download the 42-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4?v=four-modes) · [Preview test plan](skills/parallel-mobile-testing/references/preview-pine-ridge.json) · [Local test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
+[Download the 45-second recording (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4?v=live-replay) · [Preview plan](skills/parallel-mobile-testing/references/preview-pine-ridge.json) · [Local plan](examples/save-trail.json) · [Run the example](examples/cloud-preview.md)
 
-**0–22 s · Codex Cloud Preview** — The opening graphic summarizes the [four Python runs](#what-passed-in-pine-ridge). A reconstruction shows the saved list going from empty to one **Pine Ridge** entry. For the negative test, we changed the expected count to two in Full window. The runner found one and stopped at step 9 with exit code 1.
+**0–5 s** — The Python command appears beside the live Pine Ridge app in Codex Cloud Preview.
 
-**22–42 s · Local replay** — An earlier recording shows a separate offline app, Outpost, on iOS and Android. Both passes belong to that run. Tap indicators and results are overlays. The final iOS frame is a screenshot from the same run.
+**5–25 s** — Watch Full window, Phone, Tablet and Foldable side by side. Playwright recorded four separate runs of the same SwiftUI build. We trimmed loading time, slowed playback and aligned the recordings for comparison.
+
+**25–35 s** — Each mode passed all 10 steps. In a fifth run, we deliberately expected two entries. The app showed one. The runner stopped at step 9 with exit code 1. The labels and counts come from the [run reports](#what-passed-in-pine-ridge).
+
+**35–45 s** — An earlier recording shows Outpost, a separate offline app, running on iOS and Android at 2× playback speed. Tap indicators and results are overlays. The last iOS frame is a screenshot from that run.
 
 ## iPhone and Apple Watch
 
@@ -94,7 +98,7 @@ The runner opens an isolated browser and checks exact button names, visible text
 
 ### What passed in Pine Ridge
 
-We ran the Python command against the existing SwiftUI preview with Playwright 1.62.0 and Chromium 156.0.8078.79. The app used synthetic, in-memory data. Each run started in a fresh browser.
+We ran the Python command against the existing SwiftUI preview with Playwright 1.62.0 and Chromium 156.0.8078.79. The app used synthetic, in-memory data. Each run started in a fresh browser. An external recording wrapper captured the 1100 × 940 viewport at 25 fps and paused before clicks. The runner and app were unchanged.
 
 | Run | Observed result |
 | --- | --- |

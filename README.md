@@ -1,7 +1,7 @@
 <h1 align="center">parallel-mobile-testing</h1>
 
-<p align="center"><strong>Test mobile apps in parallel and check iPhone–Watch handoffs.</strong><br>
-Replay local UI flows and verify that a reply reaches the device that started the test.</p>
+<p align="center"><strong>Replay the same flow on iOS and Android in parallel.</strong><br>
+Check iPhone–Watch handoffs and investigate UI issues spotted in Codex Cloud Preview.</p>
 
 <p align="center">
   <a href="#install"><img src="assets/install.svg" alt="Install" height="40"></a>
@@ -13,20 +13,23 @@ Replay local UI flows and verify that a reply reaches the device that started th
   <a href="https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml"><img src="https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-556177" alt="MIT license"></a>
   <a href="#install"><img src="https://img.shields.io/badge/python-3.10%2B-326893" alt="Python 3.10+"></a>
-  <a href="#limits-and-privacy"><img src="https://img.shields.io/badge/replay-local-28705b" alt="Local replay"></a>
+  <a href="#run-in-parallel"><img src="assets/replay.svg" alt="iOS and Android local replay"></a>
+  <a href="#from-codex-cloud-preview-to-an-ios-test"><img src="assets/preview.svg" alt="Codex Cloud Preview manual check"></a>
   <a href="https://repofinch.com/repos/taejunoh/parallel-mobile-testing"><img src="https://img.shields.io/badge/RepoFinch-b43e0d" alt="RepoFinch"></a>
   <a href="https://skills.sh/taejunoh/parallel-mobile-testing/parallel-mobile-testing"><img src="https://img.shields.io/badge/Skills.sh-383c49" alt="Skills.sh"></a>
 </p>
 
-<p align="center"><a href="#agent-support">Compare agent support</a> · <a href="#run-in-parallel">Run in parallel</a> · <a href="#read-the-results">Read results</a></p>
+<p align="center"><a href="#from-codex-cloud-preview-to-an-ios-test">Preview guide</a> · <a href="#agent-support">Compare agent support</a> · <a href="#run-in-parallel">Run in parallel</a> · <a href="#read-the-results">Read results</a></p>
 
 <a id="demo"></a>
 
-![Two devices save Pine Ridge and verify it appears in the saved list.](assets/demo.gif)
+![An illustrated empty list in Codex Cloud Preview leads into a recorded local replay showing Pine Ridge on iOS and Android.](assets/demo.gif)
 
-[Download the 20-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Read the test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
+[Download the 25-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Follow the preview example](examples/cloud-preview.md) · [Read the test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
 
-Both devices open **Pine Ridge**, save the trail and check that it appears in **Saved trails**. The recording uses Outpost, an offline demo app. Tap indicators and results are overlays. The final iOS frame is a screenshot from the same run.
+**What if a saved trail disappears in preview?** The first five seconds illustrate a hypothetical Codex Cloud Preview issue. The rest shows an existing local recording of Outpost, an offline demo app. Both iOS and Android show **Pine Ridge** in **Saved trails**.
+
+The two passes apply only to the recorded replay. The live preview remains **Untested**. Tap indicators and results are overlays. The final iOS frame is a screenshot from the same run.
 
 ## iPhone and Apple Watch
 

@@ -15,7 +15,7 @@ Replay iOS and Android flows in parallel and verify iPhone–Watch handoffs.</p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-556177" alt="MIT license"></a>
   <a href="#install"><img src="https://img.shields.io/badge/python-3.10%2B-326893" alt="Python 3.10+"></a>
   <a href="#run-in-parallel"><img src="assets/replay.svg" alt="iOS and Android local replay"></a>
-  <a href="#what-passed-in-pine-ridge"><img src="assets/preview.svg" alt="Codex Cloud Preview — Pine Ridge passed in 4 of 4 modes"></a>
+  <a href="#what-passed-in-pine-ridge"><img src="assets/preview.svg?v=four-modes" alt="Codex Cloud Preview — Pine Ridge passed in 4 of 4 modes"></a>
   <a href="https://repofinch.com/repos/taejunoh/parallel-mobile-testing"><img src="https://img.shields.io/badge/RepoFinch-b43e0d" alt="RepoFinch"></a>
   <a href="https://skills.sh/taejunoh/parallel-mobile-testing/parallel-mobile-testing"><img src="https://img.shields.io/badge/Skills.sh-383c49" alt="Skills.sh"></a>
 </p>
@@ -24,9 +24,9 @@ Replay iOS and Android flows in parallel and verify iPhone–Watch handoffs.</p>
 
 <a id="demo"></a>
 
-![Python replay passed all 10 steps in Full window, Phone, Tablet and Foldable. An intentionally wrong count failed at step 9. A separate local run shows iOS and Android.](assets/demo.gif)
+![Python replay passed all 10 steps in Full window, Phone, Tablet and Foldable. An intentionally wrong count failed at step 9. A separate local run shows iOS and Android.](assets/demo.gif?v=four-modes)
 
-[Download the 42-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Preview test plan](skills/parallel-mobile-testing/references/preview-pine-ridge.json) · [Local test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
+[Download the 42-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4?v=four-modes) · [Preview test plan](skills/parallel-mobile-testing/references/preview-pine-ridge.json) · [Local test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
 
 **0–22 s · Codex Cloud Preview** — The opening graphic summarizes the [four Python runs](#what-passed-in-pine-ridge). A reconstruction shows the saved list going from empty to one **Pine Ridge** entry. For the negative test, we changed the expected count to two in Full window. The runner found one and stopped at step 9 with exit code 1.
 

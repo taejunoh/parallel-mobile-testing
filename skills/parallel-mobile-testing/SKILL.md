@@ -50,7 +50,7 @@ Save a reviewed JSON plan under the local artifact root. Append `--plan "$PLAN"`
 
 ## Report and clean up
 
-Each valid invocation prints its private run directory under ~/Developer/LocalArtifacts/parallel-mobile-testing. Preview runs produce only a separate cloud-preview report. For device replay, numbered JSON and optional PNG files show the state before an action or at an assertion. Exit 0 means READY for connection checks, INSPECTED for inspection or PASS for a successful plan, 1 means FAIL and 2 means BLOCKED. A passing selector check does not establish visual quality or screen reader behavior.
+Each valid invocation prints its private run directory under ~/Developer/LocalArtifacts/parallel-mobile-testing. Preview runs write a separate cloud-preview report. With permission to capture synthetic screens, add `--record` for every run or `--record-on-failure` to discard successful recordings. Use `--step-delay 1500` to pause before taps. Keep [video evidence](references/cloud-preview.md#record-a-preview) private. For device replay, numbered JSON and optional PNG files show the state before an action or at an assertion. Exit 0 means READY for connection checks, INSPECTED for inspection or PASS for a successful plan, 1 means FAIL and 2 means BLOCKED. A passing selector check does not establish visual quality or screen reader behavior.
 
 For regression checks record verified `--build` and `--os-version` values at collection and follow [offline report comparison](references/compare.md). Check `test_status` and `cleanup_status` separately. Report both errors if cleanup blocked a completed test. Verify `lifecycle` per run ID for managed targets.
 

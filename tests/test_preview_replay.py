@@ -5,10 +5,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 import compare
 import evidence
-from preview_replay import validate_plan
+from preview_replay import retain_video, validate_plan
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills/parallel-mobile-testing/scripts"
@@ -73,6 +74,37 @@ class PreviewBoundaryTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--plan", result.stdout)
         self.assertIn("--port", result.stdout)
+        for option in ("--record", "--record-on-failure", "--step-delay"):
+            self.assertIn(option, result.stdout)
+
+    def test_recording_accepts_string_and_path_from_playwright(self):
+        for path_type in (str, Path):
+            with self.subTest(path_type=path_type), tempfile.TemporaryDirectory() as home:
+                folder = Path(home)
+                source = folder / "capture.webm"
+                source.write_bytes(bytes.fromhex("1a45dfa3") + b"fixture")
+                video = Mock()
+                video.path.return_value = path_type(source)
+                report = dict(mode="Phone", status="PASS", plan_digest="fixture", step_delay_ms=0)
+                retain_video(video, folder, report)
+                self.assertFalse(source.exists())
+                self.assertTrue((folder / report["video"]).is_file())
+                self.assertTrue((folder / report["manifest"]).is_file())
+
+    def test_invalid_recording_flags_stop_before_browser_setup(self):
+        plan = SCRIPTS.parent / "references/preview-pine-ridge.json"
+        for options in (("--record", "--record-on-failure"), ("--step-delay", "-1"),
+                        ("--step-delay", "10001"), ("--step-delay", "1.5")):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as home:
+                result = subprocess.run(
+                    [sys.executable, "-B", "-S", SCRIPTS / "qa.py", "preview",
+                     "--port", "3000", "--plan", plan, *options],
+                    cwd=home, capture_output=True, text=True, timeout=10,
+                    env=dict(os.environ, HOME=home, PYTHONPATH=""),
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse(list(Path(home).rglob("report.json")))
 
     def test_invalid_plan_is_blocked_without_disclosing_ui_text(self):
         with tempfile.TemporaryDirectory() as home:

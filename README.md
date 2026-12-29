@@ -1,6 +1,6 @@
 <h1 align="center">parallel-mobile-testing</h1>
 
-<p align="center"><strong>Test SwiftUI in four Codex Cloud Preview modes with Python and Playwright.</strong><br>
+<p align="center"><strong>Test and record SwiftUI in four Codex Cloud Preview modes with Python and Playwright.</strong><br>
 Pine Ridge passed all 10 steps in Full window, Phone, Tablet and Foldable.<br>
 Replay iOS and Android flows in parallel and verify iPhone–Watch handoffs.</p>
 
@@ -96,9 +96,24 @@ python3 -B "$S/scripts/qa.py" preview --port "$PORT" \
 
 The runner opens an isolated browser and checks exact button names, visible text and counts. It writes a separate `cloud-preview` report. If you only have the private link, use the [connected browser workflow](skills/parallel-mobile-testing/references/cloud-preview.md#check-a-live-preview-through-chat). Native tests need no Playwright installation.
 
+### Record a run or keep failures only
+
+Recording is optional. For a demo, install the Playwright encoder and pause 1.5 seconds before each tap.
+
+```sh
+python3 -m playwright install ffmpeg
+python3 -B "$S/scripts/qa.py" preview --port "$PORT" \
+  --mode Phone --plan "$S/references/preview-pine-ridge.json" \
+  --record --step-delay 1500
+```
+
+For regression tests, replace `--record` with `--record-on-failure`. It discards successful recordings and keeps available video on FAIL or BLOCKED. Both options capture the full viewer, so use synthetic data. The [recording guide](skills/parallel-mobile-testing/references/cloud-preview.md#record-a-preview) explains how to verify `recording.webm` against `manifest.json` beside the report.
+
 ### What passed in Pine Ridge
 
-We ran the Python command against the existing SwiftUI preview with Playwright 1.62.0 and Chromium 156.0.8078.79. The app used synthetic, in-memory data. Each run started in a fresh browser. An external recording wrapper captured the 1100 × 940 viewport at 25 fps and paused before clicks. The runner and app were unchanged.
+We ran `--record --step-delay 1500` in four fresh browsers against the same SwiftUI build in Codex Cloud Preview. Pine Ridge used synthetic, in-memory data. With Playwright 1.62.0 and Chromium 156.0.8078.79, all four runs saved 1100 × 940 WebMs. We decoded each video and checked its SHA-256 against the manifest.
+
+The demo above shows an earlier run of this build captured with an external wrapper. The commands here use the runner’s built-in recording options.
 
 | Run | Observed result |
 | --- | --- |
@@ -106,7 +121,8 @@ We ran the Python command against the existing SwiftUI preview with Playwright 1
 | Python · Phone | 10/10 passed, exit 0 |
 | Python · Tablet | 10/10 passed, exit 0 |
 | Python · Foldable | 10/10 passed, exit 0 |
-| Python · Full window, deliberately wrong count | Failed at step 9, exit 1. Expected two Pine Ridge entries and found one. |
+| Full window · default and `--record-on-failure` | Both passed. Each kept only `report.json`. |
+| Full window · `--record-on-failure`, deliberately wrong count | Failed at step 9, exit 1. Expected two Pine Ridge entries and found one. The video and manifest were retained and verified. |
 | Earlier Chrome chat panel | Full window completed. Loading delays and resets interrupted Phone mode. |
 
 The successful runs checked an empty list, saved the trail and found exactly one **Pine Ridge** with no empty-state message. These are browser layouts. Native builds of this sample, physical devices and persistence after reload remain **Untested**.

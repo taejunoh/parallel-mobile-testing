@@ -40,6 +40,12 @@ def add_options(parser):
     parser.add_argument("--mode", choices=MODES, default="Full window")
     parser.add_argument("--timeout", type=int, default=15, help="Seconds per operation (1–60)")
     parser.add_argument("--channel", choices=["chrome", "chromium"], default="chromium")
+    recording = parser.add_mutually_exclusive_group()
+    recording.add_argument("--record", action="store_true", help="Keep a WebM of the preview")
+    recording.add_argument("--record-on-failure", action="store_true",
+                           help="Record but keep video only for FAIL or BLOCKED")
+    parser.add_argument("--step-delay", type=int, default=0, metavar="MS",
+                        help="Pause before each tap in milliseconds (0–10000)")
 
 
 def replay(page, args, steps, report):
@@ -87,6 +93,8 @@ def replay(page, args, steps, report):
         action, value = next(iter(step.items()))
         row = {"step": index, "action": action, "status": "BLOCKED"}
         report["steps"].append(row)
+        if action == "tap" and args.step_delay:
+            page.wait_for_timeout(args.step_delay)
         if interrupted or app.is_detached():
             raise RuntimeError
         try:
@@ -113,7 +121,32 @@ def replay(page, args, steps, report):
     return "PASS"
 
 
+def retain_video(video, folder, report):
+    source = Path(video.path())  # Some Playwright versions return a string.
+    digest = hashlib.sha256()
+    with source.open("rb") as stream:
+        if stream.read(4) != b"\x1aE\xdf\xa3":
+            raise RuntimeError
+        stream.seek(0)
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    manifest = {key: report[key] for key in ("mode", "status", "plan_digest", "step_delay_ms")}
+    manifest.update(video="recording.webm", sha256=digest.hexdigest(), bytes=source.stat().st_size)
+    source.rename(folder / manifest["video"])
+    try:
+        (folder / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    except OSError:
+        (folder / "manifest.json").unlink(missing_ok=True)
+        (folder / manifest["video"]).unlink()
+        raise
+    report["video"] = manifest["video"]
+    report["manifest"] = "manifest.json"
+
+
 def run(args, root):
+    if not 0 <= args.step_delay <= 10000:
+        print("BLOCKED invalid step delay")
+        return 2
     if not 1024 <= args.port <= 65535 or not 1 <= args.timeout <= 60:
         print("BLOCKED invalid port or timeout")
         return 2
@@ -129,20 +162,45 @@ def run(args, root):
     folder = Path(tempfile.mkdtemp(prefix="preview-", dir=root))
     report = {"kind": "cloud-preview", "mode": args.mode, "status": "BLOCKED",
               "plan_digest": hashlib.sha256(raw).hexdigest(), "steps": []}
+    recording = args.record or args.record_on_failure
+    if recording or args.step_delay:
+        report["step_delay_ms"] = args.step_delay
     reason = "install Playwright and Chromium"
     try:
         from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
+        with sync_playwright() as pw, tempfile.TemporaryDirectory(dir=folder) as staging:
             options = {} if args.channel == "chromium" else {"channel": "chrome"}
             browser = pw.chromium.launch(**options)
+            viewport = {"width": 1100, "height": 940}
+            capture = {}
+            if recording:
+                reason = "check recording setup (python3 -m playwright install ffmpeg)"
+                capture = {"record_video_dir": staging, "record_video_size": viewport}
             try:
-                reason = "check viewer, mode, app controls or session reset"
-                page = browser.new_page(viewport={"width": 1100, "height": 940},
-                                        service_workers="block", accept_downloads=False)
-                result = replay(page, args, steps, report)
+                context = browser.new_context(viewport=viewport, service_workers="block",
+                                              accept_downloads=False, **capture)
+                video = None
+                try:
+                    page = context.new_page()
+                    video = page.video
+                    if recording and video is None:
+                        raise RuntimeError
+                    reason = "check viewer, mode, app controls or session reset"
+                    result = replay(page, args, steps, report)
+                    if recording:
+                        page.wait_for_timeout(max(500, args.step_delay))
+                    report["status"] = result
+                finally:
+                    # Closing flushes the encoder. Discard popups and successful
+                    # failure-only captures with the private staging directory.
+                    context.close()
+                    if video and (args.record or report["status"] != "PASS"):
+                        previous = reason
+                        reason = "check preview video output and available disk space"
+                        retain_video(video, folder, report)
+                        reason = previous
             finally:
                 browser.close()
-        report["status"] = result
     except (ImportError, OSError, RuntimeError, AttributeError):
         report["reason"] = reason
     except Exception as exc:
@@ -150,6 +208,8 @@ def run(args, root):
             raise
         # Playwright errors may contain full URLs, selectors or untrusted page text.
         report["reason"] = reason
+    if "reason" in report:
+        report["status"] = "BLOCKED"
     (folder / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(report["status"], folder, report.get("reason", ""))
     return {"PASS": 0, "FAIL": 1, "BLOCKED": 2}[report["status"]]

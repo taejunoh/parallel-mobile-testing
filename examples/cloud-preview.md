@@ -6,6 +6,20 @@ We used Chrome to open a private iOS preview from a Codex Cloud task. The task c
 
 Use the [preview CLI](../skills/parallel-mobile-testing/references/cloud-preview.md#run-the-python-browser-check) on the Cloud computer serving the sample. The [ten-step plan](../skills/parallel-mobile-testing/references/preview-pine-ridge.json) uses exact English labels. For a negative control, make a separate copy and change the Pine Ridge count from 1 to 2. Run it against a fresh instance with `--timeout 3`. Expect exit 1 at step 9 with one observed match. Keep the original plan unchanged.
 
+### Capture all four layouts
+
+With `S`, `PORT` and the [Playwright encoder](../skills/parallel-mobile-testing/references/cloud-preview.md#record-a-preview) ready, run the same synthetic plan in four fresh sessions. Check each printed directory before sharing any footage.
+
+```sh
+for mode in "Full window" Phone Tablet Foldable; do
+  python3 -B "$S/scripts/qa.py" preview --port "$PORT" \
+    --mode "$mode" --plan "$S/references/preview-pine-ridge.json" \
+    --record --step-delay 1500 || break
+done
+```
+
+To check retention, use `--record-on-failure` alone with the original plan and then with the negative copy. Expect only `report.json` on success and an additional WebM and manifest for the count mismatch.
+
 ## Repeat the browser check
 
 Open the preview in **Full window**. Follow the [browser guide](../skills/parallel-mobile-testing/references/cloud-preview.md) to locate the app inside the preview panel. Scope every check to the app and keep the same session throughout.

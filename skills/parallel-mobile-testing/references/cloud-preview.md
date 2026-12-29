@@ -27,6 +27,29 @@ Pair a zero count with a positive destination check first. An absent label alone
 
 Read the printed directory’s `report.json`. A `cloud-preview` report contains a plan digest, mode, step outcomes and assertion counts. It omits labels, URLs and screenshots. Exit 0 means the preview plan passed. Exit 1 indicates an assertion mismatch. Exit 2 indicates a blocked run, including unavailable dependencies or a detected frame reset. Invalid plans stop before report creation. Never submit preview reports to native comparison or evidence tools.
 
+### Record a preview
+
+Recording is off by default. Confirm permission to capture the entire viewer and use synthetic data. Both recording options write video to disk during the run. Visible text can include sensitive information even when the JSON report omits it. Review recordings before sharing and keep them out of Git.
+
+Install the Playwright encoder in the same environment if needed, including when using system Chrome.
+
+```sh
+python3 -m playwright install ffmpeg
+python3 -B "$S/scripts/qa.py" preview --port "$PORT" \
+  --plan "$S/references/preview-pine-ridge.json" --mode Phone \
+  --record --step-delay 1500
+```
+
+| Option | Effect |
+| --- | --- |
+| `--record` | Keep the main viewer video for every run that produces one. |
+| `--record-on-failure` | Keep available video on FAIL or BLOCKED. Delete temporary footage on PASS. Choose only one recording flag. |
+| `--step-delay MS` | Wait 0–10000 milliseconds before each tap, even without video. Default 0. Assertions still use their own timeout. |
+
+For a completed replay, recording holds the final screen for at least 500 ms or the requested delay, whichever is longer. A missing encoder blocks recording. A run blocked before capture starts may have no video. If interrupted abruptly, check the private run directory for unfinished files.
+
+Follow `video` and `manifest` in `report.json` to find `recording.webm` (1100 × 940 browser viewport) and `manifest.json`. The manifest lists the file size in bytes, SHA-256, plan digest, mode, delay and outcome. Verify the hash before editing the video. Use the report for assertion results.
+
 ### Optional browser setup
 
 In a dedicated virtual environment outside synchronized directories, install only if necessary and permitted by the task. Skip the browser download when using an installed Chrome.

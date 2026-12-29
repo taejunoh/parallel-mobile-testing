@@ -20,6 +20,13 @@ done
 
 To check retention, use `--record-on-failure` alone with the original plan and then with the negative copy. Expect only `report.json` on success and an additional WebM and manifest for the count mismatch.
 
+## Prepare a demo
+
+1. Capture the real Cloud viewer with the commands above. Record the app build and runner revision alongside the private originals. Keep each mode’s report, manifest and WebM together outside Git.
+2. In each run directory, compare `shasum -a 256 recording.webm` with `sha256` in `manifest.json`. Match the mode, plan digest and outcome to `report.json`. Decode the full clip with `ffmpeg -v error -xerror -i recording.webm -f null -`. Stop on a mismatch or decode error.
+3. Watch each clip for the expected transitions and check for private URLs, account details or personal data. Recapture unsafe footage using synthetic data. Edit copies and disclose cuts, speed changes, overlays and separately recorded runs in the README.
+4. Play both exports through the final frame. Replace only the reviewed `assets/demo.mp4` and `assets/demo.gif` in the repository. Update the README timing, captions and asset links, then follow the [development checks](../README.md#development).
+
 ## Repeat the browser check
 
 Open the preview in **Full window**. Follow the [browser guide](../skills/parallel-mobile-testing/references/cloud-preview.md) to locate the app inside the preview panel. Scope every check to the app and keep the same session throughout.

@@ -321,11 +321,31 @@ Forced hardware disconnects, automatic typing into a blank physical Android fiel
 
 ## Development
 
-The optional browser tests use a synthetic loopback viewer and skip when Playwright or system Chrome is unavailable. They check frame scoping, hidden duplicates, a wrong count and an interrupted session. The existing CI job also runs the offline fixture and writes a Markdown summary without device access. The [Tests badge](https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml) tracks unit tests. Device replay requires a separate run on prepared simulators and emulators.
+Run the standard suite from the repository root with Python 3.10+. Browser checks are optional here and may skip when dependencies are missing.
 
 ```sh
-PYTHONPATH=skills/parallel-mobile-testing/scripts python3 -B -m unittest discover -s tests
+export PYTHONPATH=skills/parallel-mobile-testing/scripts
+python3 -B -m unittest discover -s tests
 ```
+
+The [Tests workflow](https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml) runs the standard suite and offline recovery fixture. Two separate jobs check recording with Playwright 1.62.x and the latest compatible 1.x on Python 3.10. Both use Chrome and a synthetic viewer on loopback. A skipped preview check fails these jobs.
+
+To reproduce each job, use a fresh virtual environment with system Chrome available. Run the baseline below, then repeat with `PW_SPEC='playwright>=1.62,<2'` in the second environment. Keep the encoder accessible when the tests switch to a temporary home directory.
+
+```sh
+PW_SPEC='playwright==1.62.*'
+export PLAYWRIGHT_BROWSERS_PATH="${VIRTUAL_ENV:?Activate the virtual environment}/ms-playwright"
+python -m pip install "$PW_SPEC"
+python -m playwright install ffmpeg
+PYTHONPATH=skills/parallel-mobile-testing/scripts python -B tests/check_preview.py
+```
+
+### Before publishing a change
+
+- Identify which commands, visible results, examples, badges and demo scenes the change affects. Leave accurate assets in place for internal changes.
+- Run the relevant checks on the candidate revision. For Cloud Preview claims, verify the affected modes in the actual viewer and check the build, plan, reports and retained recordings. Report native device results separately.
+- Update the skill, README and examples where behavior changed. Match each badge to the evidence it links to. If the footage no longer represents the flow, [prepare a new demo](examples/cloud-preview.md#prepare-a-demo) after verification.
+- Check links, buttons, badges, logos and playback on desktop and mobile in light and dark modes. Inspect the diff for private evidence. After publication, match the remote revision to the tested one and check CI and the rendered README.
 
 The persona-based workflow was inspired by [mobile-agent-testers](https://github.com/pierridotite/mobile-agent-testers). This skill uses independent local drivers.
 

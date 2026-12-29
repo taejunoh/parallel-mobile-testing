@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.10'
       - run: python -B -m unittest discover -s tests
@@ -31,3 +31,33 @@ jobs:
           python -B "$scripts/evidence.py" "$run/queue/report.json" --out "$run/summary" || status=$?
           cat "$run/summary/report.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+
+  preview:
+    name: Preview recording (${{ matrix.playwright }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        playwright: ['==1.62.*', '>=1.62,<2']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+      - name: Prepare Playwright and its video encoder
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+          PLAYWRIGHT_RANGE: ${{ matrix.playwright }}
+        run: |
+          python -m pip install "playwright$PLAYWRIGHT_RANGE"
+          python -m playwright --version
+          python -m playwright install ffmpeg
+          google-chrome --version
+      - name: Require all preview checks on the synthetic viewer
+        env:
+          PYTHONPATH: skills/parallel-mobile-testing/scripts
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+        run: python -B tests/check_preview.py

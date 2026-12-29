@@ -1,7 +1,8 @@
 <h1 align="center">parallel-mobile-testing</h1>
 
-<p align="center"><strong>Replay the same flow on iOS and Android in parallel.</strong><br>
-Test SwiftUI flows in Codex Cloud Preview with Python and Playwright, or check iPhone–Watch handoffs.</p>
+<p align="center"><strong>Test SwiftUI in four Codex Cloud Preview modes with Python and Playwright.</strong><br>
+Pine Ridge passed all 10 steps in Full window, Phone, Tablet and Foldable.<br>
+Replay iOS and Android flows in parallel and verify iPhone–Watch handoffs.</p>
 
 <p align="center">
   <a href="#install"><img src="assets/install.svg" alt="Install" height="40"></a>
@@ -14,7 +15,7 @@ Test SwiftUI flows in Codex Cloud Preview with Python and Playwright, or check i
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-556177" alt="MIT license"></a>
   <a href="#install"><img src="https://img.shields.io/badge/python-3.10%2B-326893" alt="Python 3.10+"></a>
   <a href="#run-in-parallel"><img src="assets/replay.svg" alt="iOS and Android local replay"></a>
-  <a href="#from-codex-cloud-preview-to-an-ios-test"><img src="assets/preview.svg" alt="Codex Cloud Preview — one SwiftUI flow verified"></a>
+  <a href="#what-passed-in-pine-ridge"><img src="assets/preview.svg" alt="Codex Cloud Preview — Pine Ridge passed in 4 of 4 modes"></a>
   <a href="https://repofinch.com/repos/taejunoh/parallel-mobile-testing"><img src="https://img.shields.io/badge/RepoFinch-b43e0d" alt="RepoFinch"></a>
   <a href="https://skills.sh/taejunoh/parallel-mobile-testing/parallel-mobile-testing"><img src="https://img.shields.io/badge/Skills.sh-383c49" alt="Skills.sh"></a>
 </p>
@@ -23,13 +24,13 @@ Test SwiftUI flows in Codex Cloud Preview with Python and Playwright, or check i
 
 <a id="demo"></a>
 
-![A reconstruction of the Full window check shows zero saved trails, then one Pine Ridge. A separate recording shows local iOS and Android tests.](assets/demo.gif)
+![Python replay passed all 10 steps in Full window, Phone, Tablet and Foldable. An intentionally wrong count failed at step 9. A separate local run shows iOS and Android.](assets/demo.gif)
 
-[Download the 32-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Follow the preview example](examples/cloud-preview.md) · [Read the test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
+[Download the 42-second demo (MP4, 1080p)](https://github.com/taejunoh/parallel-mobile-testing/raw/refs/heads/main/assets/demo.mp4) · [Preview test plan](skills/parallel-mobile-testing/references/preview-pine-ridge.json) · [Local test plan](examples/save-trail.json) · [Set up a device](OPERATORS.md)
 
-**0–12 s · Cloud Preview** — A reconstruction of the live browser check shows the saved list going from empty to one **Pine Ridge** entry. See the [observed steps and limitations](examples/cloud-preview.md).
+**0–22 s · Codex Cloud Preview** — The opening graphic summarizes the [four Python runs](#what-passed-in-pine-ridge). A reconstruction shows the saved list going from empty to one **Pine Ridge** entry. For the negative test, we changed the expected count to two in Full window. The runner found one and stopped at step 9 with exit code 1.
 
-**12–32 s · Local replay** — An earlier recording shows a separate offline app, Outpost, on iOS and Android. Both passes belong to that run. Tap indicators and results are overlays. The final iOS frame is a screenshot from that run.
+**22–42 s · Local replay** — An earlier recording shows a separate offline app, Outpost, on iOS and Android. Both passes belong to that run. Tap indicators and results are overlays. The final iOS frame is a screenshot from the same run.
 
 ## iPhone and Apple Watch
 

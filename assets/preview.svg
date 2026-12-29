@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="224" height="20" viewBox="0 0 224 20">
-  <title>Codex Cloud Preview · 1 flow verified</title>
-  <rect width="224" height="20" rx="3" fill="#485261"/>
-  <path d="M124 0h97q3 0 3 3v14q0 3-3 3h-97Z" fill="#23664e"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="244" height="20" viewBox="0 0 244 20">
+  <title>Codex Cloud Preview · 4/4 modes passed</title>
+  <rect width="244" height="20" rx="3" fill="#485261"/>
+  <path d="M124 0h117q3 0 3 3v14q0 3-3 3h-117Z" fill="#23664e"/>
   <g fill="white" text-anchor="middle" font-family="Verdana, sans-serif" font-size="11">
     <text x="62" y="14">Codex Cloud Preview</text>
-    <text x="174" y="14">1 flow verified</text>
+    <text x="184" y="14">4/4 modes passed</text>
   </g>
 </svg>

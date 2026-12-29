@@ -1,7 +1,7 @@
 <h1 align="center">parallel-mobile-testing</h1>
 
 <p align="center"><strong>Replay the same flow on iOS and Android in parallel.</strong><br>
-Check iPhone–Watch handoffs or use browser automation to test a SwiftUI flow in Codex Cloud Preview.</p>
+Test SwiftUI flows in Codex Cloud Preview with Python and Playwright, or check iPhone–Watch handoffs.</p>
 
 <p align="center">
   <a href="#install"><img src="assets/install.svg" alt="Install" height="40"></a>
@@ -14,7 +14,7 @@ Check iPhone–Watch handoffs or use browser automation to test a SwiftUI flow i
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-556177" alt="MIT license"></a>
   <a href="#install"><img src="https://img.shields.io/badge/python-3.10%2B-326893" alt="Python 3.10+"></a>
   <a href="#run-in-parallel"><img src="assets/replay.svg" alt="iOS and Android local replay"></a>
-  <a href="#from-codex-cloud-preview-to-an-ios-test"><img src="assets/preview.svg" alt="Codex Cloud Preview — one Full window flow verified"></a>
+  <a href="#from-codex-cloud-preview-to-an-ios-test"><img src="assets/preview.svg" alt="Codex Cloud Preview — one SwiftUI flow verified"></a>
   <a href="https://repofinch.com/repos/taejunoh/parallel-mobile-testing"><img src="https://img.shields.io/badge/RepoFinch-b43e0d" alt="RepoFinch"></a>
   <a href="https://skills.sh/taejunoh/parallel-mobile-testing/parallel-mobile-testing"><img src="https://img.shields.io/badge/Skills.sh-383c49" alt="Skills.sh"></a>
 </p>
@@ -81,14 +81,30 @@ The default runs eight cases against a disposable SQLite fixture. It simulates 1
 
 ## From Codex Cloud Preview to an iOS test
 
-We used browser automation in Chrome to test a standalone SwiftUI sample with synthetic, in-memory data. The skill guides the browser checks. The Python runner handles local device tests.
+Run `qa.py preview` **inside the Cloud task hosting the running SwiftUI app**. Use a Python environment with [Playwright and Chromium](skills/parallel-mobile-testing/references/cloud-preview.md#optional-browser-setup). From this checkout, set `PORT` to the viewer’s local HTTP port and review the [sample plan](skills/parallel-mobile-testing/references/preview-pine-ridge.json).
 
-| Preview mode | What we observed |
+```sh
+S="$PWD/skills/parallel-mobile-testing"
+python3 -B "$S/scripts/qa.py" preview --port "$PORT" \
+  --mode "Full window" --plan "$S/references/preview-pine-ridge.json"
+```
+
+The runner opens an isolated browser and checks exact button names, visible text and counts. It writes a separate `cloud-preview` report. If you only have the private link, use the [connected browser workflow](skills/parallel-mobile-testing/references/cloud-preview.md#check-a-live-preview-through-chat). Native tests need no Playwright installation.
+
+### What passed in Pine Ridge
+
+We ran the Python command against the existing SwiftUI preview with Playwright 1.62.0 and Chromium 156.0.8078.79. The app used synthetic, in-memory data. Each run started in a fresh browser.
+
+| Run | Observed result |
 | --- | --- |
-| **Full window** | **Verified** in one continuous run. The list started empty. After **Save trail**, the app showed **Trail saved** and exactly one **Pine Ridge** in **Saved trails**. |
-| **Phone** | **Inconclusive**. Loading delays and resets interrupted testing. |
+| Python · Full window | 10/10 passed, exit 0 |
+| Python · Phone | 10/10 passed, exit 0 |
+| Python · Tablet | 10/10 passed, exit 0 |
+| Python · Foldable | 10/10 passed, exit 0 |
+| Python · Full window, deliberately wrong count | Failed at step 9, exit 1. Expected two Pine Ridge entries and found one. |
+| Earlier Chrome chat panel | Full window completed. Loading delays and resets interrupted Phone mode. |
 
-This check covers one sample in a desktop browser. Native builds of this sample, physical iPhones, iPads and persistence after reload remain **Untested**. To investigate a preview issue on a Mac, match the source changes and fixture before comparing behavior.
+The successful runs checked an empty list, saved the trail and found exactly one **Pine Ridge** with no empty-state message. These are browser layouts. Native builds of this sample, physical devices and persistence after reload remain **Untested**.
 
 [Run a browser check](skills/parallel-mobile-testing/references/cloud-preview.md) · [Follow the Pine Ridge example](examples/cloud-preview.md)
 
@@ -98,6 +114,7 @@ Use a coding agent to plan a test or [replay a plan with Python alone](#with-pyt
 
 | Target | What you need before replay |
 | --- | --- |
+| [SwiftUI Cloud Preview](#from-codex-cloud-preview-to-an-ios-test) | Running viewer on the same host, Playwright 1.51+ and Chromium or Chrome |
 | Apple Watch or iPhone simulator | Xcode, shared UI test scheme and a booted destination |
 | Dedicated Apple hardware (Untested) | Approved devices, signing and developer services, explicit `--physical` |
 | USB iPhone with shared WDA or paired wireless Android (UI replay Untested) | [Automatic reconnection and connection checks](skills/parallel-mobile-testing/references/setup.md#physical-reconnection) for an approved device |
@@ -223,7 +240,7 @@ For single-device replay, replace `--check-connection` with `--app "$APP_ID" --p
 
 ## Read the results
 
-The runner prints a directory under `~/Developer/LocalArtifacts/parallel-mobile-testing`. Open `report.json` to compare devices. Numbered PNG and JSON files show what was on screen before each action or at each check.
+For device replay, the runner prints a directory under `~/Developer/LocalArtifacts/parallel-mobile-testing`. Open `report.json` to compare devices. Numbered PNG and JSON files show what was on screen before each action or at each check.
 
 | Result | Exit | Meaning |
 | --- | --- | --- |
@@ -283,7 +300,7 @@ Forced hardware disconnects, automatic typing into a blank physical Android fiel
 
 ## Development
 
-The existing CI job also runs the offline fixture and writes a Markdown summary without device access. The [Tests badge](https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml) tracks unit tests. Device replay requires a separate run on prepared simulators and emulators.
+The optional browser tests use a synthetic loopback viewer and skip when Playwright or system Chrome is unavailable. They check frame scoping, hidden duplicates, a wrong count and an interrupted session. The existing CI job also runs the offline fixture and writes a Markdown summary without device access. The [Tests badge](https://github.com/taejunoh/parallel-mobile-testing/actions/workflows/tests.yml) tracks unit tests. Device replay requires a separate run on prepared simulators and emulators.
 
 ```sh
 PYTHONPATH=skills/parallel-mobile-testing/scripts python3 -B -m unittest discover -s tests

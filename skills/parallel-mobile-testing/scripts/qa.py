@@ -321,6 +321,8 @@ def run_shared(device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="platform", required=True)
+    import preview_replay
+    preview_replay.add_options(commands.add_parser("preview", help="Test a local SwiftUI Cloud Preview"))
     for platform in ("android", "ios"):
         sub = commands.add_parser(platform)
         sub.add_argument("--device", required=True)
@@ -363,6 +365,8 @@ def main():
         for p in ("Documents", "Desktop", "Mobile Documents", "CloudStorage")
     ):
         parser.error("Choose a local, non-synced Developer directory")
+    if args.platform == "preview":
+        return preview_replay.run(args, root)
     try:
         if args.platform == "parallel":
             jobs = read_matrix(args.matrix, allow_usb=args.usb, manage_virtual=args.manage_virtual,

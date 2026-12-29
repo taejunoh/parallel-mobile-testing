@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {"tap": "View saved"},
+    {"expect": "No saved trails"},
+    {"tap": "Back"},
+    {"tap": "View trail"},
+    {"tap": "Save trail"},
+    {"expect": "Trail saved"},
+    {"tap": "View saved"},
+    {"expect": "Saved trails"},
+    {"count": {"text": "Pine Ridge", "equals": 1}},
+    {"count": {"text": "No saved trails", "equals": 0}}
+  ]
+}

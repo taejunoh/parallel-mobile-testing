@@ -5,11 +5,11 @@ description: Explore, reproduce and regression-test mobile app flows on iPhone, 
 
 # Parallel Mobile Testing
 
-Use the current conversation for reasoning. The Python runner checks exact selectors on one device or a local device matrix. Never create model API calls, CI jobs, device farm sessions or paid services for this workflow. Ordinary agent usage still applies. Use synthetic data. The app itself may contact a backend. Use an offline fixture or local test build for a zero-spend run.
+Use the current conversation for reasoning. The Python runner checks exact selectors on one device, a local device matrix or a running SwiftUI preview. Never create model API calls, CI jobs, device farm sessions or paid services for this workflow. Ordinary agent usage still applies. Use synthetic data. The app itself may contact a backend. Use an offline fixture or local test build for a zero-spend run.
 
 ## Choose the runner
 
-- For an iPhone or iPad Codex Cloud Preview, use the [browser workflow](references/cloud-preview.md) to check the app manually or with a connected browser. Record the screen mode and verify the entire flow in one session. Stop there for preview-only requests. Keep preview notes out of native reports and replay matrices. A task running remotely on a Mac follows the local rules below.
+- For an iPhone or iPad Codex Cloud Preview, follow the [browser workflow](references/cloud-preview.md). Run `qa.py preview` with a reviewed preview plan on the computer hosting the SwiftUI viewer. If only the private link is available, use the authorized connected browser and identify that method separately. Record the screen mode and verify the entire flow in one session. Stop there for preview-only requests. Keep preview notes out of native reports and replay matrices. A task running remotely on a Mac follows the local rules below.
 - For unattended offline checks, virtual outages, lost acknowledgements, restart recovery, deduplication or combined reports, read [offline tests](references/offline.md). Use the fixture by default. Run only an explicitly approved project adapter. Separate fixture, project, simulator and physical evidence. These checks need no device setup.
 - For an approved USB iPhone with a shared WDA broker or a paired wireless Android, follow [physical reconnection](references/setup.md#physical-reconnection) before UI replay. Reuse the existing approval and connection across sessions. Attempt automatic recovery before requesting missing connection details. Never guess a target or repeat a partially executed plan.
 - For Apple Watch, paired WatchConnectivity or native iPhone XCUITests, use [native Apple UI tests](references/apple.md). These run a reviewed Xcode test target. The native runner has its own evidence and hardware requirements.
@@ -50,7 +50,7 @@ Save a reviewed JSON plan under the local artifact root. Append `--plan "$PLAN"`
 
 ## Report and clean up
 
-Each valid invocation prints its private run directory under ~/Developer/LocalArtifacts/parallel-mobile-testing. Numbered JSON and optional PNG files show the state before an action or at an assertion. Exit 0 means READY for connection checks, INSPECTED for inspection or PASS for a successful plan, 1 means FAIL and 2 means BLOCKED. A passing selector check does not establish visual quality or screen reader behavior.
+Each valid invocation prints its private run directory under ~/Developer/LocalArtifacts/parallel-mobile-testing. Preview runs produce only a separate cloud-preview report. For device replay, numbered JSON and optional PNG files show the state before an action or at an assertion. Exit 0 means READY for connection checks, INSPECTED for inspection or PASS for a successful plan, 1 means FAIL and 2 means BLOCKED. A passing selector check does not establish visual quality or screen reader behavior.
 
 For regression checks record verified `--build` and `--os-version` values at collection and follow [offline report comparison](references/compare.md). Check `test_status` and `cleanup_status` separately. Report both errors if cleanup blocked a completed test. Verify `lifecycle` per run ID for managed targets.
 

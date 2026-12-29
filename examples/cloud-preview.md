@@ -2,6 +2,10 @@
 
 We used Chrome to open a private iOS preview from a Codex Cloud task. The task created a standalone SwiftUI sample with one synthetic trail and an in-memory saved flag. No repository was connected.
 
+## Run the sample through Python
+
+Use the [preview CLI](../skills/parallel-mobile-testing/references/cloud-preview.md#run-the-python-browser-check) on the Cloud computer serving the sample. The [ten-step plan](../skills/parallel-mobile-testing/references/preview-pine-ridge.json) uses exact English labels. For a negative control, make a separate copy and change the Pine Ridge count from 1 to 2. Run it against a fresh instance with `--timeout 3`. Expect exit 1 at step 9 with one observed match. Keep the original plan unchanged.
+
 ## Repeat the browser check
 
 Open the preview in **Full window**. Follow the [browser guide](../skills/parallel-mobile-testing/references/cloud-preview.md) to locate the app inside the preview panel. Scope every check to the app and keep the same session throughout.
@@ -14,7 +18,7 @@ Open the preview in **Full window**. Follow the [browser guide](../skills/parall
 | Select **Save trail** | **Trail saved** |
 | Select **View saved** | **Saved trails** contains exactly one **Pine Ridge** |
 
-Browser automation completed this sequence in **Full window**. Loading delays and resets left the **Phone** check inconclusive. If the preview restarts, check the initial state again before repeating the disposable scenario. This sample does not test persistence.
+The Python runner passed all ten steps in **Full window**, **Phone**, **Tablet** and **Foldable** and detected the deliberately wrong count. In a separate Chrome chat panel run, **Full window** completed the sequence but **Phone** had loading delays and resets. If the preview restarts, check the initial state again before repeating the disposable scenario. This sample does not test persistence.
 
 ## Check a compatible native app on a Mac
 

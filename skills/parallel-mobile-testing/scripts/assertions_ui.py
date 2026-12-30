@@ -4,8 +4,9 @@ import re
 import time
 
 
-ACTIONS = {"tap", "input", "scroll"}
-ASSERTIONS = {"expect", "expectAbsent", "expectCount", "expectTransition", "expectChanged"}
+ACTIONS = {"tap", "input", "scroll", "scrollUntilVisible"}
+STATES = {"expectEnabled": "enabled", "expectSelected": "selected"}
+ASSERTIONS = {"expect", "expectAbsent", "expectCount", "expectTransition", "expectChanged", *STATES}
 
 
 def _selector(value):
@@ -16,7 +17,7 @@ def _selector(value):
         raise ValueError("Select an exact, nonempty label or id")
 
 
-def validate(plan, platform=None):
+def validate(plan, platform=None, *, partial=False):
     required = {"persona", "goal", "steps"}
     if (not isinstance(plan, dict) or not required <= plan.keys()
             or plan.keys() - required - {"timeoutSeconds", "stableSamples"}):
@@ -42,6 +43,12 @@ def validate(plan, platform=None):
         if op == "scroll":
             if query not in ("down", "up"):
                 raise ValueError("Scroll down or up")
+        elif op == "scrollUntilVisible":
+            if (not isinstance(query, dict) or set(query) != {"target", "direction", "maxScrolls"}
+                    or query["direction"] not in ("down", "up")
+                    or type(query["maxScrolls"]) is not int or not 1 <= query["maxScrolls"] <= 10):
+                raise ValueError("Specify a target, direction up or down, and maxScrolls from 1 to 10")
+            _selector(query["target"])
         elif op == "input":
             if not isinstance(query, dict) or set(query) != {"target", "text"}:
                 raise ValueError("Input needs target and text")
@@ -69,11 +76,15 @@ def validate(plan, platform=None):
             if (("id" not in query["target"] and query["field"] != "value")
                     or (platform == "android" and query["field"] == "value")):
                 raise ValueError("Use a stable id and an available field. Android exposes label.")
-        elif op in ("expect", "tap", "expectAbsent"):
+        elif op in STATES and isinstance(query, dict) and "target" in query:
+            if set(query) != {"target", "value"} or type(query["value"]) is not bool:
+                raise ValueError("Specify a target and a boolean value")
+            _selector(query["target"])
+        elif op in ("expect", "tap", "expectAbsent", *STATES):
             _selector(query)
         else:
             raise ValueError("Unknown operation")
-    if not ASSERTIONS.intersection(steps[-1]):
+    if not partial and not ASSERTIONS.intersection(steps[-1]):
         raise ValueError("Finish with a visible expectation")
 
 
@@ -118,7 +129,7 @@ def _check_baseline(nodes, following):
             _field(nodes, query)
 
 
-def _match(op, query, before, nodes):
+def _match(driver, op, query, before, nodes):
     """Return (satisfied, stability key). Never persist the stability key."""
     if op == "expectTransition":
         return not _hits(nodes, query["from"]) and bool(_hits(nodes, query["to"])), None
@@ -130,7 +141,7 @@ def _match(op, query, before, nodes):
         return current != old, current
     if op == "expectCount":
         return len(_hits(nodes, query["target"])) == query["count"], None
-    if op in ("input", "scroll"):
+    if op in ("input", "scroll", "scrollUntilVisible"):
         # Wait for the actual input field. The driver rechecks writability before typing.
         targets = _hits(nodes, query["target"]) if op == "input" else nodes
         if op == "input" and any("value" in n for n in targets):
@@ -139,59 +150,100 @@ def _match(op, query, before, nodes):
         if op == "input" and len(targets) > 1:
             raise RuntimeError("Ambiguous input target")
         return bool(targets), [(n.get("id"), n.get("label"), n.get("x"), n.get("y")) for n in targets]
+    expected = True
+    if op in STATES and "target" in query:
+        query, expected = query["target"], query["value"]
     hits = _hits(nodes, query)
-    if op == "tap" and hits:
-        points = {(h["x"], h["y"]) for h in hits}
-        if len(points) != 1:
+    if op in ("tap", *STATES) and hits:
+        if len(hits) != 1:
             raise RuntimeError("Ambiguous target. Use a unique selector.")
-        return True, points.pop()
+        node = hits[0]
+        if op == "tap":
+            if node.get("enabled") is False:
+                raise RuntimeError("Disabled tap target")
+            return True, node
+        state = node.get(STATES[op])
+        if op == "expectSelected" and "selected" not in node and hasattr(type(driver), "is_selected"):
+            state = driver.is_selected(query, node)
+        return state is expected, (node.get("id"), node.get("x"), node.get("y"))
+    if op in STATES:
+        return False, None
     return (not hits if op == "expectAbsent" else bool(hits)), None
 
 
-def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False, no_screenshots=False):
+def _observe(driver, folder, index, op, query, before, timeout, samples, include_ui_text, no_screenshots, binding=None):
+    deadline = time.monotonic() + timeout
+    # A negative observation during loading is especially prone to false passes.
+    needs_stability = op in ASSERTIONS - {"expect"} or (op in ACTIONS and before is not None)
+    required = samples or (2 if needs_stability and timeout else 1)
+    consecutive, previous = 0, None
+    while True:
+        nodes = capture(driver, folder, index, include_ui_text, no_screenshots)
+        if binding is not None:
+            selector, original = binding
+            if _hits(nodes, selector) != [original]:
+                raise RuntimeError("Stale reference. Inspect again.")
+        readable = any(n.get("label") or n.get("id") for n in nodes)
+        matched, key = _match(driver, op, query, before, nodes) if readable else (False, None)
+        consecutive = (consecutive + 1 if key == previous else 1) if matched else 0
+        previous = key
+        if consecutive >= required:
+            return nodes, key
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            if not readable:
+                raise RuntimeError("No readable nodes. Check the driver and foreground app.")
+            if op in ASSERTIONS:
+                return None, None
+            raise RuntimeError("Action target missing or unstable. Inspect the last capture.")
+        time.sleep(min(0.25, remaining))
+
+
+def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False, no_screenshots=False, binding=None):
     if plan is None:
         capture(driver, folder, 0, include_ui_text, no_screenshots)
         return "INSPECTED"
     before = None
     timeout = plan.get("timeoutSeconds", wait)
-    for index, step in enumerate(plan["steps"], 1):
+    for offset, step in enumerate(plan["steps"]):
+        index = len(events) + 1
         op, query = next(iter(step.items()))
         event = {"step": index, **step, "result": "BLOCKED"}
         if op == "input":
             event["input"] = {"target": query["target"]}
         events.append(event)
-        deadline = time.monotonic() + timeout
-        # A negative observation during loading is especially prone to false passes.
-        needs_stability = op in ASSERTIONS - {"expect"} or (op in ACTIONS and before is not None)
-        required = plan.get("stableSamples", 2 if needs_stability and timeout else 1)
-        consecutive, previous = 0, None
-        while True:
-            nodes = capture(driver, folder, index, include_ui_text, no_screenshots)
-            readable = any(n.get("label") or n.get("id") for n in nodes)
-            matched, key = _match(op, query, before, nodes) if readable else (False, None)
-            consecutive = (consecutive + 1 if key == previous else 1) if matched else 0
-            previous = key
-            if consecutive >= required:
-                break
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                if not readable:
-                    raise RuntimeError("No readable nodes. Check the driver and foreground app.")
-                if op in ASSERTIONS:
-                    event["result"] = "FAIL"
-                    return "FAIL"
-                raise RuntimeError("Action target missing or unstable. Inspect the last capture.")
-            time.sleep(min(0.25, remaining))
+        nodes, key = _observe(driver, folder, index, op, query, before, timeout,
+                              plan.get("stableSamples"), include_ui_text, no_screenshots, binding)
+        if nodes is None:
+            event["result"] = "FAIL"
+            return "FAIL"
         if op in ACTIONS:
-            _check_baseline(nodes, plan["steps"][index:])
+            _check_baseline(nodes, plan["steps"][offset + 1:])
             before = nodes
         if op == "tap":
-            driver.tap(*key)
+            if hasattr(type(driver), "tap_selector"):
+                driver.tap_selector(query, key)
+            else:
+                driver.tap(key["x"], key["y"])
             event["result"] = "TAPPED"
         elif op == "input":
             field, value = next(iter(query["target"].items()))
-            driver.enter_text(field, value, query["text"])
+            if binding is None:
+                driver.enter_text(field, value, query["text"])
+            else:
+                driver.enter_text(field, value, query["text"], observed=binding[1])
             event["result"] = "ENTERED"
+        elif op == "scrollUntilVisible":
+            event["scrolls"] = 0
+            while not _hits(nodes, query["target"]):
+                if event["scrolls"] >= query["maxScrolls"]:
+                    event["result"] = "FAIL"
+                    return "FAIL"
+                driver.scroll(query["direction"])
+                event["scrolls"] += 1
+                nodes, _ = _observe(driver, folder, index, op, query, before, timeout,
+                                    plan.get("stableSamples"), include_ui_text, no_screenshots)
+            event["result"] = "MATCHED"
         elif op == "scroll":
             driver.scroll(query)
             event["result"] = "SCROLLED"

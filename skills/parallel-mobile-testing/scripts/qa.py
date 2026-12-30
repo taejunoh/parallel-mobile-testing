@@ -165,7 +165,7 @@ def cleanup_error(report, exc):
     report.setdefault("cleanup_errors", []).append(explain(exc))
 
 
-def execute(job, report, folder):
+def execute(job, report, folder, private):
     driver = connect(job)
     try:
         if job.get("check_connection"):
@@ -176,6 +176,10 @@ def execute(job, report, folder):
         driver.launch()
         report["actions_started"] = timestamp()
         try:
+            if job.get("explore"):
+                from explore import explore
+                report["test_status"] = explore(driver, job, report, folder, private)
+                return
             report["test_status"] = replay(
                 driver, job["plan"], folder, report["events"],
                 include_ui_text=job.get("include_ui_text", False),
@@ -236,7 +240,7 @@ def run_job(job, folder, root):
                     stack.enter_context(exclusive(root, "avd:" + job["avd"]))
                 stack.enter_context(managed(job, report))
             try:
-                execute(job, report, folder)
+                execute(job, report, folder, secrets)
             except Exception as exc:
                 report["error"] = explain(exc)
     except Exception as exc:
@@ -332,6 +336,7 @@ def main():
         sub.add_argument("--check-connection", action="store_true",
                          help="Verify wireless Android or shared WDA without launching an app")
         sub.add_argument("--port", type=int, default=8100, help="Local WDA port")
+        sub.add_argument("--explore", action="store_true", help="Interactive JSON lines on one device")
         sub.add_argument("--plan", help="Reviewed JSON. Omit for inspection.")
     commands.choices["ios"].add_argument("--shared-wda", action="store_true",
                                         help="Use the approved USB iPhone via wda-shared run")
@@ -376,6 +381,8 @@ def main():
         else:
             shared = getattr(args, "shared_wda", False)
             wireless = getattr(args, "wireless", False)
+            if args.explore and (args.plan is not None or args.check_connection or args.screenshots):
+                parser.error("--explore cannot be combined with a plan, connection check or screenshots")
             if args.check_connection:
                 if not (shared or wireless) or args.plan or args.app:
                     parser.error("--check-connection requires --shared-wda or --wireless without --plan or --app")
@@ -391,6 +398,7 @@ def main():
             job = read_job(raw, Path.cwd(), False, allow_usb=raw["usb"],
                            shared=shared, wireless=wireless, manage_virtual=args.manage_virtual)
             job["check_connection"] = args.check_connection
+            job["explore"] = args.explore
             if shared and os.environ.get("PMT_SHARED_CHILD") != "1":
                 return run_shared(job["device"])
         for target in jobs if args.platform == "parallel" else [job]:

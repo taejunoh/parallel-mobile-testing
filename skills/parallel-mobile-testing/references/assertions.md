@@ -30,6 +30,25 @@ Each assertion uses a fresh visible tree. Multiple assertions following an actio
 
 The scope is the current readable accessibility tree. Off-screen content and secure fields may be omitted. Empty or unlabeled trees cannot prove absence. Check independent data when verifying persistence or delivery.
 
+## Check state and find off-screen controls
+
+```json
+{
+  "persona": "Reader",
+  "goal": "Find an available, unselected category",
+  "timeoutSeconds": 30,
+  "steps": [
+    {"scrollUntilVisible": {"target": {"id": "books"}, "direction": "down", "maxScrolls": 4}},
+    {"expectEnabled": {"id": "books"}},
+    {"expectSelected": {"target": {"id": "books"}, "value": false}}
+  ]
+}
+```
+
+Both state assertions accept a selector for true or an explicit target and Boolean value. A missing control or unavailable state cannot satisfy false. Duplicate matches block the check. Android uses the UI Automator selected flag separately from checked. iOS can query the resolved WDA element when the hierarchy omits selection. Allow extra time for slow hardware.
+
+`scrollUntilVisible` checks before moving and after every gesture. Use `up` or `down` and a bound of 1–10. A visible match takes zero gestures. The report records the actual number in `scrolls`. Exhaustion returns FAIL. Each observation has its own polling budget. Finish the plan with an assertion.
+
 ## Waiting for the UI
 
 `timeoutSeconds` sets a per-step polling budget of 1–60 whole seconds, default 6. A driver request in progress can take longer. The runner checks immediately and polls at intervals of up to 250 ms. Only observations repeat. It issues each gesture once.

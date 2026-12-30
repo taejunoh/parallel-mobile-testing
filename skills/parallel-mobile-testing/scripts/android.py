@@ -278,11 +278,17 @@ class Android:
             left, top, right, bottom = map(int, bounds.groups())
             if right <= left or bottom <= top:
                 continue
-            nodes.append((node, {
+            info = {
                 "label": node.get("text") or node.get("content-desc", ""),
                 "id": node.get("resource-id", ""),
                 "x": (left + right) // 2, "y": (top + bottom) // 2,
-            }))
+            }
+            if node.get("class"):
+                info["type"] = node.get("class")
+            for state in ("enabled", "selected"):
+                if node.get(state) in ("true", "false"):
+                    info[state] = node.get(state) == "true"
+            nodes.append((node, info))
         return nodes
 
     def _screenshot(self):
@@ -334,12 +340,14 @@ class Android:
             raise RuntimeError("Input target is off screen")
         return node, info
 
-    def enter_text(self, field, value, text):
+    def enter_text(self, field, value, text, *, observed=None):
         if field not in ("id", "label") or not isinstance(value, str) or not value.strip():
             raise RuntimeError("Expected an exact nonempty id or label")
         if not isinstance(text, str) or not re.fullmatch(r"[a-zA-Z0-9 ]+", text):
             raise RuntimeError("Android input supports ASCII letters, digits and spaces only")
         node, info = self._edit_target(field, value)
+        if observed is not None and info != observed:
+            raise RuntimeError("Input changed since observation")
         if node.get("focused") != "true":
             self.tap(info["x"], info["y"])
             node, current = self._edit_target(field, value)

@@ -114,6 +114,15 @@ class AndroidActionTests(unittest.TestCase):
         attrs.update(changes)
         return "<node " + " ".join(f'{k}="{v}"' for k, v in attrs.items()) + "/>"
 
+    def test_known_boolean_states_and_unknowns(self):
+        self.dumps = [self.edit(enabled="false", selected="true") +
+                      self.edit(enabled="unknown", checked="true")]
+        known, unknown = self.driver.visible_nodes()
+        self.assertIs(known["enabled"], False)
+        self.assertIs(known["selected"], True)
+        self.assertNotIn("enabled", unknown)
+        self.assertNotIn("selected", unknown)
+
     def test_scroll(self):
         self.driver.scroll("down")
         self.driver.scroll("up")
@@ -133,6 +142,13 @@ class AndroidActionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.driver.enter_text("id", "query", text)
         self.adb.assert_not_called()
+
+    def test_moved_input_reference_stops_before_focus(self):
+        self.dumps = [self.edit(), self.edit(bounds="[20,0][100,40]")]
+        observed, = self.driver.visible_nodes()
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            self.driver.enter_text("id", "query", "sample", observed=observed)
+        self.assertEqual(self.inputs(), [])
 
     def test_unsafe_target(self):
         for xml in ("", self.edit() * 2, self.edit(password="true"), self.edit(enabled="false"),

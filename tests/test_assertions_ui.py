@@ -137,3 +137,87 @@ class AssertionsTests(unittest.TestCase):
             validate(dict(persona="A", goal="B", steps=[TAP, {"expectChanged": {
                 "target": {"id": "result"}, "field": "value"}}]), "android")
         self.driver.visible_nodes.assert_not_called()
+
+    def test_state_requires_one_known_true_boolean(self):
+        for op, field in (("expectEnabled", "enabled"), ("expectSelected", "selected")):
+            step = {op: DONE}
+            active = dict(DONE, **{field: True})
+            self.assertEqual(self.replay_steps([step], [[active]]), "PASS")
+            for screen in ([START], [DONE], [dict(DONE, **{field: False})],
+                           [dict(DONE, **{field: "false"})]):
+                self.assertEqual(self.replay_steps([step], [screen]), "FAIL")
+            with self.assertRaisesRegex(RuntimeError, "Ambiguous"):
+                self.replay_steps([step], [[active, active]])
+
+    def test_scroll_until_checks_first_and_after_last_gesture(self):
+        step = {"scrollUntilVisible": {"target": DONE, "direction": "up", "maxScrolls": 2}}
+        for screens, count, status in (([[DONE], [DONE]], 0, "PASS"),
+                                       ([[START], [START], [DONE], [DONE]], 2, "PASS"),
+                                       ([[START]] * 3, 2, "FAIL")):
+            self.driver.reset_mock()
+            self.assertEqual(self.replay_steps([step, {"expect": DONE}], screens), status)
+            self.assertEqual(self.driver.scroll.call_count, count)
+            self.assertTrue(all(c.args == ("up",) for c in self.driver.scroll.call_args_list))
+        self.driver.reset_mock()
+        with self.assertRaisesRegex(RuntimeError, "No readable"):
+            self.replay_steps([step, {"expect": DONE}], [[START], []])
+        self.driver.scroll.assert_called_once()
+
+    def test_scroll_until_validates_contract_and_checks_baseline_before_scroll(self):
+        query = {"direction": "down", "target": DONE, "maxScrolls": 1}
+        step = {"scrollUntilVisible": query}
+        for bad in [dict(query, maxScrolls=n) for n in (0, 11, True, "2")] + [
+                {}, dict(query, direction="left"), dict(query, target={}), dict(query, extra=True)]:
+            with self.assertRaises(ValueError):
+                self.replay_steps([{"scrollUntilVisible": bad}, {"expect": DONE}], [])
+        with self.assertRaises(ValueError):
+            self.replay_steps([step], [])
+        with self.assertRaisesRegex(RuntimeError, "source"):
+            self.replay_steps([step, TRANSITION], [[{"id": "other"}]])
+        self.driver.scroll.assert_not_called()
+        self.assertEqual(self.replay_steps([step, TRANSITION], [[START], [DONE], [DONE]]), "PASS")
+
+    def test_tap_blocks_duplicates_even_if_coincident_and_disabled(self):
+        for screen in ([START, START], [dict(START, enabled=False)]):
+            with self.assertRaises(RuntimeError):
+                self.replay_steps([TAP, TRANSITION], [screen])
+        self.driver.tap.assert_not_called()
+
+    def test_native_tap_failure_never_falls_back_and_events_are_offset(self):
+        class Driver(Mock):
+            def tap_selector(self, selector, node):
+                self.native(selector, node)
+                raise RuntimeError("stale")
+        self.driver = Driver()
+        self.driver.visible_nodes.return_value = [START]
+        self.events.append({"step": 1})
+        with self.assertRaisesRegex(RuntimeError, "stale"):
+            replay(self.driver, {"steps": [TAP, TRANSITION]}, self.folder, self.events, wait=0,
+                   no_screenshots=True)
+        self.driver.native.assert_called_once_with(TAP["tap"], START)
+        self.driver.tap.assert_not_called()
+        self.assertEqual(self.events[1]["step"], 2)
+        self.assertTrue((self.folder / "02.json").exists())
+
+    def test_selected_falls_back_to_native_query_only_when_unknown(self):
+        class Driver(Mock):
+            def is_selected(self, selector, node):
+                return self.native(selector, node)
+
+        self.driver = Driver()
+        self.driver.native.return_value = True
+        steps = [{"expectSelected": DONE}]
+        self.assertEqual(self.replay_steps(steps, [[DONE]]), "PASS")
+        self.assertEqual(self.replay_steps(steps, [[dict(DONE, selected=False)]]), "FAIL")
+        self.driver.native.assert_called_once_with(DONE, DONE)
+
+    def test_explicit_boolean_state_does_not_infer_false_from_absence(self):
+        for op, field in (("expectEnabled", "enabled"), ("expectSelected", "selected")):
+            for expected in (True, False):
+                step = {op: {"target": DONE, "value": expected}}
+                self.assertEqual(self.replay_steps([step], [[dict(DONE, **{field: expected})]]), "PASS")
+                for nodes in ([START], [DONE], [dict(DONE, **{field: not expected})]):
+                    self.assertEqual(self.replay_steps([step], [nodes]), "FAIL")
+            for value in (0, "false", None):
+                with self.assertRaises(ValueError):
+                    self.replay_steps([{op: {"target": DONE, "value": value}}], [])

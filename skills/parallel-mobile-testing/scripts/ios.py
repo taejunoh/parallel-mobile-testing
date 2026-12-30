@@ -94,18 +94,24 @@ def _visible_nodes(node):
         yield from _visible_nodes(child)
 
 
-def _nodes(tree):
-    for node in _visible_nodes(tree):
-        rect = node["rect"]
-        result = {
-            "label": str(node.get("label") or ""),
-            "id": str(node.get("rawIdentifier") or ""),
-            "x": int(rect["x"] + rect["width"] / 2),
-            "y": int(rect["y"] + rect["height"] / 2),
-        }
-        if node["type"].removeprefix("XCUIElementType") in _EDITABLE:
-            result["value"] = str(node.get("value") or "")
-        yield result
+def _node_info(node):
+    rect = node["rect"]
+    kind = node["type"].removeprefix("XCUIElementType")
+    result = {
+        "label": str(node.get("label") or ""),
+        "id": str(node.get("rawIdentifier") or ""),
+        "type": kind,
+        "rect": {k: rect[k] for k in ("x", "y", "width", "height")},
+        "x": int(rect["x"] + rect["width"] / 2),
+        "y": int(rect["y"] + rect["height"] / 2),
+    }
+    for key, field in (("isEnabled", "enabled"), ("isSelected", "selected")):
+        value = node.get(key)
+        if value in _TRUE or value in ("0", "false", False):
+            result[field] = value in _TRUE
+    if kind in _EDITABLE:
+        result["value"] = str(node.get("value") or "")
+    return result
 
 
 class IOS:
@@ -207,7 +213,7 @@ class IOS:
     def visible_nodes(self):
         self._foreground()
         try:
-            nodes = list(_nodes(self._command("/source?format=json")))
+            nodes = [_node_info(n) for n in _visible_nodes(self._command("/source?format=json"))]
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             raise RuntimeError("Invalid WDA hierarchy") from None
         self._foreground()
@@ -248,42 +254,86 @@ class IOS:
             "fromX": x, "fromY": start, "toX": x, "toY": end, "duration": 0.1,
         })
 
-    def enter_text(self, field, value, text):
-        if (field not in ("id", "label") or not isinstance(value, str) or not value.strip()
-                or not isinstance(text, str) or not text or not text.isprintable()):
-            raise RuntimeError("Expected a selector and printable single-line text")
-        self._foreground()
+    def _source_target(self, field, value, observed, editable, enabled):
         key = "rawIdentifier" if field == "id" else "label"
         try:
-            matches = [n for n in _visible_nodes(self._command("/source?format=json"))
-                       if n.get(key) == value and n["type"].removeprefix("XCUIElementType") in _EDITABLE]
-            if len(matches) != 1 or matches[0].get("isEnabled") not in _TRUE:
-                raise RuntimeError("Expected one visible enabled input")
-            kind = matches[0]["type"].removeprefix("XCUIElementType")
-            rect = matches[0]["rect"]
-            if kind not in _EDITABLE or any(type(rect[k]) is not int for k in
-                                            ("x", "y", "width", "height")):
-                raise RuntimeError("Expected a native text or search field")
+            matches = [_node_info(n) for n in _visible_nodes(self._command("/source?format=json"))
+                       if n.get(key) == value and (not editable or
+                           n["type"].removeprefix("XCUIElementType") in _EDITABLE)]
+            if len(matches) != 1 or (enabled and matches[0].get("enabled") is not True):
+                raise RuntimeError("Expected one visible, eligible element")
+            target = matches[0]
+            if not editable or observed is not None:
+                keys = ("id", "label", "type", "rect", "enabled", "value")
+                if not isinstance(observed, dict) or any(target.get(k) != observed.get(k) for k in keys):
+                    raise RuntimeError("Element changed since observation")
+            kind, rect = target["type"], target["rect"]
+            if not re.fullmatch("[A-Za-z][A-Za-z0-9]*", kind) or any(
+                    type(v) is not int for v in rect.values()):
+                raise RuntimeError("Expected a native element with integer bounds")
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             raise RuntimeError("Invalid WDA hierarchy") from None
+        return target
+
+    def _resolve_element(self, selector, observed, *, editable=False, enabled=True):
+        if not isinstance(selector, dict) or len(selector) != 1:
+            raise RuntimeError("Expected one selector")
+        field, value = next(iter(selector.items()))
+        if field not in ("id", "label") or not isinstance(value, str) or not value.strip():
+            raise RuntimeError("Expected an exact id or label")
+        self._foreground()
+        target = self._source_target(field, value, observed, editable, enabled)
+        kind, rect = target["type"], target["rect"]
 
         # WDA's id lookup falls back to the label. Bind the raw match by geometry
         # and recheck its accessible name without interpolating user input in XPath.
         geometry = " and ".join(f"@{k}={rect[k]}" for k in ("x", "y", "width", "height"))
+        eligibility = "@enabled='true' and " if enabled else ""
         elements = self._command("/elements", {
             "using": "xpath",
-            "value": f"//XCUIElementType{kind}[@visible='true' and @enabled='true' and {geometry}]",
+            "value": f"//XCUIElementType{kind}[@visible='true' and {eligibility}{geometry}]",
         })
         if not isinstance(elements, list) or len(elements) != 1 or not isinstance(elements[0], dict):
-            raise RuntimeError("Cannot uniquely resolve input")
+            raise RuntimeError("Cannot uniquely resolve element")
         uid = elements[0].get(_ELEMENT)
         if not isinstance(uid, str) or not _UUID.fullmatch(uid):
             raise RuntimeError("Invalid WDA element identifier")
         path = f"/element/{uid}"
-        attr = "name" if field == "id" else "label"
-        if self._command(f"{path}/attribute/{attr}") != value:
-            raise RuntimeError("Input changed before typing")
+        if observed is None:
+            expected = {"name" if field == "id" else "label": value}
+        else:
+            # A label alone cannot distinguish a replacement at the same bounds.
+            expected = {"name": target["id"] or target["label"], "label": target["label"]}
+            if editable:
+                expected["value"] = target["value"]
+        for attr, wanted in expected.items():
+            actual = self._command(f"{path}/attribute/{attr}")
+            if ("" if actual is None else actual) != wanted:
+                raise RuntimeError("Element changed during resolution")
+        if observed is not None:
+            # Only the JSON source distinguishes raw identifiers from fallback labels.
+            self._source_target(field, value, observed, editable, enabled)
         self._foreground()
+        return path
+
+    def tap_selector(self, selector, node):
+        path = self._resolve_element(selector, node)
+        # A stale or interrupted click has an uncertain outcome. Never retry it.
+        self._command(path + "/click", {})
+
+    def is_selected(self, selector, node):
+        # Most WDA JSON trees omit selection. Ask the resolved element directly.
+        path = self._resolve_element(selector, node, enabled=False)
+        state = self._command(path + "/selected")
+        if type(state) is not bool:
+            raise RuntimeError("Unreadable WDA selection state")
+        return state
+
+    def enter_text(self, field, value, text, *, observed=None):
+        if (field not in ("id", "label") or not isinstance(value, str) or not value.strip()
+                or not isinstance(text, str) or not text or not text.isprintable()):
+            raise RuntimeError("Expected a selector and printable single-line text")
+        path = self._resolve_element({field: value}, observed, editable=True)
         self._command(path + "/clear", {})
         self._foreground()
         self._command(path + "/value", {"text": text})

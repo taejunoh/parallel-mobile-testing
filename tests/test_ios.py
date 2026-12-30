@@ -130,7 +130,8 @@ class IOSTests(unittest.TestCase):
                      ACTIVE, {"value": tree}, ACTIVE, {"value": base64.b64encode(png).decode()},
                      ACTIVE, ACTIVE, ok, dict(STATUS, sessionId=SID), ok)
         driver.launch()
-        self.assertEqual(driver.snapshot(), (png, [{"label": "Save", "id": "save", "x": 32, "y": 35}]))
+        self.assertEqual(driver.snapshot(), (png, [{"label": "Save", "id": "save", "x": 32, "y": 35,
+                                                  "type": "Button", "rect": button["rect"]}]))
         driver.tap(32, 35)
         driver.close()
         driver.close()
@@ -167,6 +168,137 @@ class IOSTests(unittest.TestCase):
         return dict({"type": "TextField", "label": "이름 '1'", "rawIdentifier": "name",
                      "isVisible": "1", "isEnabled": "1", "value": "old",
                      "rect": {"x": 10, "y": 20, "width": 120, "height": 44}}, **overrides)
+
+    def tap_fixture(self):
+        driver = IOS(UDID, APP, 8100)
+        driver.session = SID
+        button = self.input_node(type="Button", isSelected="0")
+        self.replies(ACTIVE, {"value": button}, ACTIVE)
+        node, = driver.visible_nodes()
+        self.assertIs(node["enabled"], True)
+        self.assertIs(node["selected"], False)
+        element = {"element-6066-11e4-a52e-4f735466cecf": UDID}
+        self.conn.request.reset_mock()
+        return driver, button, node, element
+
+    def test_tap_native_element_by_id_or_label(self):
+        driver, button, node, element = self.tap_fixture()
+        for field in ("id", "label"):
+            self.replies(ACTIVE, {"value": button}, {"value": [element]},
+                         {"value": node["id"]}, {"value": node["label"]}, {"value": button}, ACTIVE, {"value": None})
+            driver.tap_selector({field: node[field]}, node)
+            calls = self.conn.request.call_args_list
+            query = json.loads(calls[-6].args[2])["value"]
+            self.assertIn("XCUIElementTypeButton", query)
+            self.assertIn("@enabled='true'", query)
+            self.assertNotIn(node[field], query)
+            self.assertEqual(calls[-1].args[:2], ("POST", f"/session/{SID}/element/{UDID}/click"))
+
+    def test_tap_stops_on_changed_target_or_ambiguous_binding(self):
+        driver, button, node, element = self.tap_fixture()
+        for fresh in (dict(button, isVisible="0"), dict(button, isEnabled="0"),
+                      dict(button, label="Other"), dict(button, type="Cell"),
+                      dict(button, type="Button | //*"), dict(button, rawIdentifier=None, label="name"),
+                      dict(button, rect=dict(button["rect"], x=11)),
+                      {"type": "Application", "children": [button, button]}):
+            self.replies(ACTIVE, {"value": fresh})
+            with self.assertRaises(RuntimeError):
+                driver.tap_selector({"id": "name"}, node)
+        for matches in ([], [element, element], [{next(iter(element)): "../click"}]):
+            self.replies(ACTIVE, {"value": button}, {"value": matches})
+            with self.assertRaises(RuntimeError):
+                driver.tap_selector({"id": "name"}, node)
+        for name, app in (("other", ACTIVE), ("name", {"value": {}})):
+            self.replies(ACTIVE, {"value": button}, {"value": [element]}, {"value": name},
+                         {"value": node["label"]}, {"value": button}, app)
+            with self.assertRaises(RuntimeError):
+                driver.tap_selector({"id": "name"}, node)
+        self.assertFalse(any(c.args[1].endswith(("/click", "/tap")) for c in self.conn.request.call_args_list))
+
+    def test_same_frame_different_identity_blocks_native_commands(self):
+        driver, button, node, element = self.tap_fixture()
+        for command in (driver.tap_selector, driver.is_selected):
+            for name, label in (("other", node["label"]), ("name", "other")):
+                self.replies(ACTIVE, {"value": button}, {"value": [element]},
+                             {"value": name}, {"value": label}, {"value": button}, ACTIVE, {"value": True})
+                with self.assertRaisesRegex(RuntimeError, "changed"):
+                    command({"label": node["label"]}, node)
+        self.assertFalse(any(c.args[1].endswith(("/click", "/selected"))
+                             for c in self.conn.request.call_args_list))
+
+    def test_name_fallback_cannot_hide_replaced_raw_identifier_after_binding(self):
+        driver, button, _, element = self.tap_fixture()
+        original = dict(button, rawIdentifier="Shared", label="Shared")
+        replacement = dict(original, rawIdentifier=None)
+        self.replies(ACTIVE, {"value": original}, ACTIVE)
+        node, = driver.visible_nodes()
+        for command in (driver.tap_selector, driver.is_selected):
+            for field in ("id", "label"):
+                self.replies(ACTIVE, {"value": original}, {"value": [element]},
+                             {"value": "Shared"}, {"value": "Shared"},
+                             {"value": replacement}, ACTIVE, {"value": True})
+                with self.assertRaisesRegex(RuntimeError, "eligible|changed"):
+                    command({field: "Shared"}, node)
+        self.assertFalse(any(c.args[1].endswith(("/click", "/selected"))
+                             for c in self.conn.request.call_args_list))
+
+    def test_binding_accepts_missing_label_or_missing_identifier(self):
+        driver, button, node, element = self.tap_fixture()
+        for button, selector, name, label in (
+                (dict(button, label=None), {"id": "name"}, "name", None),
+                (dict(button, rawIdentifier=None), {"label": node["label"]}, node["label"], node["label"])):
+            self.replies(ACTIVE, {"value": button}, ACTIVE, ACTIVE, {"value": button},
+                         {"value": [element]}, {"value": name}, {"value": label}, {"value": button}, ACTIVE, {"value": None})
+            driver.tap_selector(selector, driver.visible_nodes()[0])
+            self.assertTrue(self.conn.request.call_args.args[1].endswith("/click"))
+
+    def test_observed_input_checks_identity_and_value_before_clear(self):
+        driver, _, _, element = self.tap_fixture()
+        field = self.input_node()
+        self.replies(ACTIVE, {"value": field}, ACTIVE)
+        node, = driver.visible_nodes()
+        for changed in (dict(field, value="updated"), dict(field, label="other"),
+                        dict(field, rect=dict(field["rect"], x=20))):
+            self.replies(ACTIVE, {"value": changed})
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                driver.enter_text("id", "name", "sample", observed=node)
+        prefix = (ACTIVE, {"value": field}, {"value": [element]},
+                  {"value": "name"}, {"value": node["label"]})
+        self.replies(*prefix, {"value": "updated"})
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            driver.enter_text("id", "name", "sample", observed=node)
+        self.assertFalse(any(c.args[1].endswith("/clear") for c in self.conn.request.call_args_list))
+        self.replies(*prefix, {"value": "old"}, {"value": field}, ACTIVE, {"value": None}, ACTIVE, {"value": None})
+        driver.enter_text("id", "name", "sample", observed=node)
+        self.assertEqual(self.conn.request.call_args.args[:2], ("POST", f"/session/{SID}/element/{UDID}/value"))
+
+    def test_uncertain_click_never_retries_or_sends_coordinates(self):
+        driver, button, node, element = self.tap_fixture()
+        self.replies(ACTIVE, {"value": button}, {"value": [element]}, {"value": "name"},
+                     {"value": node["label"]}, {"value": button}, ACTIVE)
+        self.response.read.side_effect = [*self.response.read.side_effect, TimeoutError()]
+        with self.assertRaisesRegex(RuntimeError, "communication"):
+            driver.tap_selector({"id": "name"}, node)
+        self.assertEqual([c.args[1].split("/")[-1] for c in self.conn.request.call_args_list
+                          if c.args[0] == "POST"], ["elements", "click"])
+
+    def test_selected_uses_wda_element_state_without_guessing_from_value(self):
+        driver, button, node, element = self.tap_fixture()
+        button.pop("isSelected")
+        button["isEnabled"] = "0"
+        self.replies(ACTIVE, {"value": button}, ACTIVE)
+        node, = driver.visible_nodes()
+        self.assertIs(node["enabled"], False)
+        self.assertNotIn("selected", node)
+        for state in (True, False, None):
+            self.replies(ACTIVE, {"value": button}, {"value": [element]},
+                         {"value": "name"}, {"value": node["label"]}, {"value": button}, ACTIVE, {"value": state})
+            if state is None:
+                with self.assertRaises(RuntimeError):
+                    driver.is_selected({"id": "name"}, node)
+            else:
+                self.assertIs(driver.is_selected({"id": "name"}, node), state)
+            self.assertEqual(self.conn.request.call_args.args[:2], ("GET", f"/session/{SID}/element/{UDID}/selected"))
 
     def test_replace_text_by_exact_selector(self):
         driver = IOS(UDID, APP, 8100)

@@ -137,8 +137,8 @@ Use a coding agent to plan a test or [replay a plan with Python alone](#with-pyt
 | --- | --- |
 | [SwiftUI Cloud Preview](#from-codex-cloud-preview-to-an-ios-test) | Running viewer on the same host, Playwright 1.51+ and Chromium or Chrome |
 | Apple Watch or iPhone simulator | Xcode, shared UI test scheme and a booted destination |
-| Dedicated Apple hardware (Untested) | Approved devices, signing and developer services, explicit `--physical` |
-| USB iPhone with shared WDA or paired wireless Android (UI replay Untested) | [Automatic reconnection and connection checks](skills/parallel-mobile-testing/references/setup.md#physical-reconnection) for an approved device |
+| Native Xcode tests on Apple hardware (Untested) | Approved devices, signing and developer services, explicit `--physical` |
+| USB iPhone with shared WDA or paired wireless Android | [Automatic reconnection and connection checks](skills/parallel-mobile-testing/references/setup.md#physical-reconnection) for an approved device |
 | Dedicated USB Android (Untested) | Authorized local USB transport and [explicit opt-in](skills/parallel-mobile-testing/references/setup.md#usb-android) |
 | Android Emulator | macOS or Linux, ADB and UI Automator |
 | iOS Simulator | macOS, Xcode and a dedicated idle WebDriverAgent runner |
@@ -213,6 +213,33 @@ For your own app, save the following plan as `help.json` and adapt the labels to
 }
 ```
 
+### Explore once and replay the route
+
+Start one interactive process from the repository root. Keep it open while you inspect, act and verify. The process holds one device lock and, on a shared USB iPhone, one WDA lease. Use a disposable test app and review each action.
+
+```sh
+S="$PWD/skills/parallel-mobile-testing"
+python3 -B "$S/scripts/qa.py" ios --shared-wda --device "$UDID" --app "$BUNDLE_ID" --explore
+# Or use the approved paired Android phone
+python3 -B "$S/scripts/qa.py" android --wireless --device "$SERIAL" --app "$PACKAGE" --explore
+```
+
+After `{"ready": true}`, send one JSON object per line. Start with `{"inspect":{"id":"help"}}`. A unique match returns a temporary `ref`. Replace `REF` below with that exact value, then wait for each result before sending the next line.
+
+```jsonl
+{"tap":{"ref":"REF"}}
+{"expectEnabled":{"id":"articleList"}}
+{"scrollUntilVisible":{"target":{"id":"contact"},"direction":"down","maxScrolls":3}}
+{"expect":{"id":"contact"}}
+{"export":true}
+```
+
+The final line saves `plan.json` in the printed run directory and closes the session. Review the plan and restore the same starting screen. Repeat the launch command with `--no-screenshots --plan "$RUN/plan.json"` in place of `--explore`, setting `RUN` to that directory. The file uses selectors. A reference expires after the next command, and a changed target blocks the action. Use `{"quit":true}` to leave without exporting.
+
+- For discovery on an authorized synthetic screen, add `--include-ui-text` and send `{"inspect":true}`. This prints labels and IDs to the terminal. Without that flag a full inspection shows geometry and available state only. Filter by a known selector to get a reference privately.
+- Exploration saves no screenshots. Exporting a plan containing synthetic input requires `--include-plan-text`. Reports mask input. [Interactive command details](skills/parallel-mobile-testing/references/explore.md) cover input, limits and failure handling.
+- iOS taps resolve a unique visible, enabled WDA element, recheck identity and foreground, then click it once. An uncertain click stops the run. Android uses UI Automator bounds and checks foreground before tapping.
+
 ### Verify a change and compare builds
 
 Use [state assertions](skills/parallel-mobile-testing/references/assertions.md) to verify a transition, a changed field, absence or an exact count. For example, a tap followed by `expectTransition` checks the original screen before tapping and waits for the destination. Adjust `timeoutSeconds` and `stableSamples` for slow screens.
@@ -267,8 +294,8 @@ For device replay, the runner prints a directory under `~/Developer/LocalArtifac
 | --- | --- | --- |
 | READY | 0 | Connection verified without launching the app. Combined reports count this as INSPECTED. |
 | PASS | 0 | All planned expectations matched |
-| INSPECTED | 0 | Screen captured without a test plan |
-| FAIL | 1 | A visible assertion failed |
+| INSPECTED | 0 | Inspection completed or exploration ended without export |
+| FAIL | 1 | A visible assertion failed or a scroll limit was reached |
 | BLOCKED | 2 | A prerequisite, action or cleanup failed |
 
 Check `test_status` and `cleanup_status` separately when a run is blocked. Invalid plans exit with code 2 before a run starts. A selector match cannot confirm visual quality. Check screenshots for overlap, clipping and unexpected content.
@@ -283,6 +310,17 @@ Check `test_status` and `cleanup_status` separately when a run is blocked. Inval
 - Review every action. Use synthetic data and an offline build when possible. Apps can contact their own services, and captures may contain sensitive information. Keep reports out of Git.
 
 ## Verification
+
+### Physical exploration and replay · 2026-12-30
+
+Both phones completed an interactive Settings route, exported a six-step plan and passed a separate replay from the starting screen. The checks used the local Python CLI with no saved screenshots. Each plan asserted enabled and unselected states. Both phones returned to the main Settings screen and passed connection checks afterward.
+
+| Device | Verified route | Deliberate failure |
+| --- | --- | --- |
+| USB iPhone · iOS 27.3.1 (24C101) | Resolved General by accessibility ID despite a duplicate label, clicked the native WDA element, found About and scrolled once to Language & Region. WDA released the session. | Expecting zero visible Language & Region matches returned FAIL. |
+| Wireless Pixel 10 · Android 17, Settings 17 (37) | Scrolled down to System and up to Apps, tapped Apps by a temporary reference and verified Default apps was enabled. | Expecting Default apps to be disabled returned FAIL. |
+
+An earlier Pixel run stopped when Settings lost focus. The completed run began with a fresh inspection. Reference-based text entry, a positive selected state and deliberately replaced elements were checked with test doubles only. No settings were changed.
 
 ### Live replay checks · 2026-12-28
 

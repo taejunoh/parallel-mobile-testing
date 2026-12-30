@@ -72,3 +72,9 @@ python3 -B "$S/scripts/qa.py" android --usb --no-screenshots --device "$SERIAL" 
 ```
 
 For parallel replay, set `"usb": true` on each USB Android row and pass `--usb` on the parallel command. The driver pins the connection by transport ID. Review every plan before replay. Use synthetic data, keep identifiers private and avoid system apps. Hardware execution is **Untested**.
+
+### Wait for an occupied hardware lease
+
+Add `--wait-ready 30` to a single physical device command to wait up to 30 seconds for the shared iPhone broker lease or the selected Android device's local runner lock. The range is 0–300 whole seconds. Zero is the default and fails immediately on contention. The budget covers lock waiting only. Connection setup and driver calls have separate timeouts.
+
+Only a busy lock is polled. The broker can still refuse a competing acquisition. The runner checks the connection and observes the UI afresh before the first action. An Android lock only covers cooperating local jobs. Confirm external device use separately. A connection error, lost foreground or interrupted action stops the run. Review the last report, restore a known start and begin a new inspection when safe. No action is automatically repeated.

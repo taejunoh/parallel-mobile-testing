@@ -19,6 +19,12 @@ def destination(agent):
     return root / "skills" / SOURCE.name
 
 
+def packaged(path):
+    return (path.suffix in {".md", ".py", ".json", ".yaml", ".swift"}
+            and all(not part.startswith(".") and part != "__pycache__"
+                    and Path(part).suffix != ".pyc" for part in path.parts))
+
+
 def manifest(root):
     files = {}
 
@@ -33,7 +39,7 @@ def manifest(root):
             if path.is_dir():
                 visit(path)
             elif path.is_file():
-                if root == SOURCE and path.suffix not in {".md", ".py", ".json", ".yaml", ".swift"}:
+                if root == SOURCE and not packaged(path.relative_to(root)):
                     continue
                 files[path.relative_to(root)] = path.read_bytes()
             else:
@@ -46,12 +52,25 @@ def manifest(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("agents", nargs="+", choices=[*AGENTS, "all"])
-    parser.add_argument("--check", action="store_true", help="verify installed files without writing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="verify installed files without writing")
+    mode.add_argument("--upgrade", action="store_true", help="replace recognized versions with recoverable backups")
+    mode.add_argument("--restore", metavar="ID", help="recover an upgrade by its backup ID")
+    parser.add_argument("--dry-run", action="store_true", help="preview an upgrade or restore without writing")
+    parser.add_argument("--keep", action="append", default=[], metavar="AGENT:FILE=SHA256",
+                        help="preserve an explicitly reviewed local file on upgrade or check")
     args = parser.parse_args()
     selected = AGENTS if "all" in args.agents else dict.fromkeys(args.agents)
     expected = manifest(SOURCE)
     if Path("SKILL.md") not in expected:
         raise ValueError(f"Missing SKILL.md in {SOURCE}")
+    if args.keep and not (args.check or args.upgrade):
+        parser.error("--keep requires --upgrade or --check")
+    if args.dry_run and not (args.upgrade or args.restore is not None):
+        parser.error("--dry-run requires --upgrade or --restore")
+    if args.upgrade or args.restore is not None or args.keep:
+        from upgrade import run
+        return run(args, {a: destination(a) for a in selected}, SOURCE, expected, manifest, packaged)
     missing = set()
     failed = False
     for agent in selected:

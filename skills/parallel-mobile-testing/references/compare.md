@@ -15,3 +15,16 @@ This command reads the two reports offline and prints JSON. It never opens a chi
 - `BLOCKED` covers incomplete tests, older reports without separate result and cleanup states, and cleanup failures. A comparison cannot establish the cause of a result change.
 
 Exit 0 means every pair was comparable and none regressed. Exit 1 means at least one regression among fully comparable pairs. Exit 2 means invalid input or at least one inconclusive pair. Check the counts for regressions even on exit 2.
+
+## Measure tap-to-confirmation latency
+
+A replayed `tap` immediately followed by a successful `expectTransition` records `tap_to_confirmation_ms` on the assertion event. Timing starts at the runner's call to the driver, after the initial selector wait and baseline check. It includes foreground checks, native element resolution, the tap, polling, local evidence writes and stable confirmation. This measures the complete interaction cost seen by the runner. It does not isolate application rendering time. Interactive steps have no shared timing window.
+
+Use a reviewed, reversible route. Start from the same screen, restore it after each run and alternate the driver versions. Record verified `--build` and `--os-version` values, use `--no-screenshots` and leave UI text capture off. Keep the device, app, transport, build, plan, OS, driver environment and load fixed except for the code being measured. Decide the acceptable slowdown before collecting results. Stop if an action, confirmation or cleanup fails. Never loop through an uncertain tap.
+
+```sh
+python3 -B "$S/scripts/latency.py" --step 1 \
+  --before "$BEFORE"/*/report.json --after "$AFTER"/*/report.json
+```
+
+Use the one-based tap step. Each group needs at least five distinct successful single-device replay reports with the same conditions and equal sample counts. Use trusted reports, keep simulations separate and verify the runner revision independently. The summary prints the median and nearest-rank p95 in milliseconds. With fewer than 20 observations the p95 is the largest sample. Exit 2 means invalid or incomparable evidence. A valid comparison alone establishes no performance target.

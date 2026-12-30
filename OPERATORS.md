@@ -52,3 +52,49 @@ Compare the initial inventory and run record to current process IDs, start times
 - For this run's exclusive emulator, recheck the AVD name and use `adb -s "$SERIAL" emu kill`.
 - For a simulator booted exclusively for this run, use `xcrun simctl shutdown "$UDID"`.
 - Recheck the device inventory and record cleanup results. Remove only this job's build products.
+
+## Release checklist
+
+1. Record the reviewed base and candidate commit IDs. Run the preflight below on the clean baseline checkout immediately before combining candidates. Check the tested tree against the final tree. Recheck if the baseline moves.
+2. Run the [standard suite and preview checks](README.md#development) on the candidate. The exploration fixture exercises inspection, action, export, reset and replay through the CLI with simulated WDA responses. Keep fixture results separate from physical evidence. Verify relevant hardware routes, negative controls, capture privacy and cleanup.
+3. Review the release diff and follow the [publication checks](README.md#before-publishing-a-change). After an authorized push, confirm the remote revision and CI results for that exact commit. Record any checks that skipped or could not run.
+4. Inventory the installation roots and local differences. For standalone copies, use the [upgrade preview](UPGRADE.md), review any preserved overrides, then retain the recovery ID. For manager-owned copies, update the registered source and validate every affected environment before propagation. Verify installed manifests and separately test discovery below.
+5. Stop on a conflict or failed verification. Preserve edits and the backup. Follow the matching restore procedure and verify the restored installation before resuming.
+
+### Check the integration baseline
+
+Supply the full commit ID from the original review and the path to the baseline checkout. Deriving the expected ID from the checkout being checked would hide a stale baseline.
+
+```sh
+python3 -B release_check.py baseline --repo "$BASELINE_REPO" --base "$REVIEWED_BASE" &&
+  git -C "$BASELINE_REPO" rev-parse HEAD
+```
+
+Exit 0 confirms a clean repository root at that commit. Exit 2 blocks integration. Chain the actual local integration command with `&&` and use the same base ID. This preflight neither checks out revisions nor merges candidates.
+
+### Check agent discovery separately
+
+```sh
+python3 -B release_check.py discovery all
+```
+
+This local inventory prints a common prompt, CLI availability and instruction-file presence for Codex, Claude, Gemini, Grok and Antigravity. It starts no agent and returns 2 for untested discovery. A CLI missing from PATH may still be available through an app. With permission for each agent and any usage costs, use a fresh session with only read access to the installed skill. Send the printed prompt without naming the skill. Check the actual file-read trace. Keep commands as data and never execute a response.
+
+Record only sanitized observations in a private JSON file outside the repository. The following is a **synthetic example** for one agent.
+
+```json
+{
+  "codex": {
+    "status": "OBSERVED",
+    "skill": "parallel-mobile-testing",
+    "read": true,
+    "command": "python3 -B \"$S/scripts/qa.py\" parallel --matrix devices.json --jobs 2 --no-screenshots"
+  }
+}
+```
+
+```sh
+python3 -B release_check.py discovery codex --evidence "$OBSERVATIONS"
+```
+
+Use `all` with one record per agent for the full check. Use a status-only record for `AUTH_REQUIRED`, `PERMISSION_DENIED`, `UNSUPPORTED`, `UNTESTED` or `FAIL`. The checker trusts the operator's observation of the read and checks the command syntax offline. Exit 0 requires the observed read, skill name, expected command, CLI and instruction file. Exit 1 indicates a failed observation. Exit 2 means missing prerequisites, incomplete coverage or invalid evidence.

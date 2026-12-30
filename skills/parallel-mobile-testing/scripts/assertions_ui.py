@@ -204,6 +204,7 @@ def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False, no_sc
         capture(driver, folder, 0, include_ui_text, no_screenshots)
         return "INSPECTED"
     before = None
+    tap_start = None
     timeout = plan.get("timeoutSeconds", wait)
     for offset, step in enumerate(plan["steps"]):
         index = len(events) + 1
@@ -217,10 +218,14 @@ def replay(driver, plan, folder, events, wait=6, *, include_ui_text=False, no_sc
         if nodes is None:
             event["result"] = "FAIL"
             return "FAIL"
+        if tap_start is not None and op == "expectTransition":
+            event["tap_to_confirmation_ms"] = (time.monotonic_ns() - tap_start) / 1_000_000
+        tap_start = None
         if op in ACTIONS:
             _check_baseline(nodes, plan["steps"][offset + 1:])
             before = nodes
         if op == "tap":
+            tap_start = time.monotonic_ns()
             if hasattr(type(driver), "tap_selector"):
                 driver.tap_selector(query, key)
             else:

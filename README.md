@@ -165,7 +165,7 @@ Start a fresh chat in your app project and try this request.
 
 > Use the `parallel-mobile-testing` skill to check whether a visitor can reach Help without signing in. Show me the plan before running it. Stop before submitting anything. If a check fails, show me the screen and the steps to reproduce it.
 
-The installer copies the skill into your agent’s user skills folder and respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. It leaves differing copies untouched. Review and move an old copy aside before updating. The agent needs local shell access. Its usual usage limits and costs apply.
+The installer copies the skill into your agent’s user skills folder and respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. A regular install leaves differing copies untouched. Preview a standalone update with `python3 -B install.py --upgrade --dry-run codex`. See [upgrades and recovery](UPGRADE.md) for reviewed overrides and rollback. Use the owning manager for managed skill copies. The agent needs local shell access. Its usual usage limits and costs apply.
 
 ## Agent support
 
@@ -267,7 +267,11 @@ python3 -B skills/parallel-mobile-testing/scripts/qa.py parallel --matrix device
 
 Use a separate device and test account for each concurrent job. Use `--serialize-conflicts` to run all rows in sequence when targets repeat. Each iOS runner needs its own port. [Plan syntax and examples](skills/parallel-mobile-testing/references/parallel.md) cover scrolling, text entry and worker limits.
 
+Use [tap-to-confirmation measurements](skills/parallel-mobile-testing/references/compare.md#measure-tap-to-confirmation-latency) to compare runner versions on the same build. The offline summary reports median and p95 for matched successful transitions.
+
 ## Reconnect a phone
+
+For occupied devices, [wait for the hardware lease](skills/parallel-mobile-testing/references/setup.md#wait-for-an-occupied-hardware-lease) with `--wait-ready 30`. This only waits before a run. A lost foreground or interrupted action still stops execution.
 
 To check an approved phone without opening an app or taking screenshots, run the matching command from the repository root. Set `UDID` to the USB iPhone configured in your broker or `SERIAL` to the Android hardware serial (`ro.serialno`).
 
@@ -379,6 +383,8 @@ PYTHONPATH=skills/parallel-mobile-testing/scripts python -B tests/check_preview.
 ```
 
 ### Before publishing a change
+
+Use the [release checklist](OPERATORS.md#release-checklist) for the integration baseline, rollback and per-agent discovery checks.
 
 - Identify which commands, visible results, examples, badges and demo scenes the change affects. Leave accurate assets in place for internal changes.
 - Run the relevant checks on the candidate revision. For Cloud Preview claims, verify the affected modes in the actual viewer and check the build, plan, reports and retained recordings. Report native device results separately.

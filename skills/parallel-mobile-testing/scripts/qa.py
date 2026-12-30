@@ -19,14 +19,29 @@ from contextlib import contextmanager, ExitStack
 from assertions_ui import capture, replay, validate
 
 
-@contextmanager
-def exclusive(root, device):
-    lock = root / (hashlib.sha256(device.lower().encode()).hexdigest() + ".lock")
-    with lock.open("a") as handle:
+def acquire(handle, seconds, message):
+    """Wait only on explicit lock contention, never retry a device command."""
+    deadline = time.monotonic() + seconds if seconds else None
+    delay = 0.25
+    while True:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
         except BlockingIOError:
-            raise RuntimeError("Another parallel-mobile-testing run owns this device") from None
+            remaining = deadline - time.monotonic() if deadline else 0
+            if remaining <= 0:
+                raise RuntimeError(message) from None
+            time.sleep(min(remaining, delay))
+            if time.monotonic() >= deadline:
+                raise RuntimeError(message) from None
+            delay = min(2, delay * 2)
+
+
+@contextmanager
+def exclusive(root, device, seconds=0):
+    lock = root / (hashlib.sha256(device.lower().encode()).hexdigest() + ".lock")
+    with lock.open("a") as handle:
+        acquire(handle, seconds, "Another parallel-mobile-testing run owns this device")
         yield
 
 
@@ -217,6 +232,8 @@ def run_job(job, folder, root):
         report["app"] = job["app"]
     secrets = [device] if physical or platform == "ios" else []
     if plan:
+        report["capture_mode"] = {"screenshots": not job.get("no_screenshots", False),
+                                  "ui_text": job.get("include_ui_text", False)}
         secrets.extend(step["input"]["text"] for step in plan["steps"] if "input" in step)
         secrets.sort(key=len, reverse=True)
         report.update(persona=plan["persona"], goal=plan["goal"], plan_digest=digest(plan))
@@ -231,7 +248,7 @@ def run_job(job, folder, root):
                         step["input"]["text"] = None  # Never replay a placeholder as real text.
             (folder / "plan.json").write_text(json.dumps(saved, indent=2, ensure_ascii=False))
         with ExitStack() as stack:
-            stack.enter_context(exclusive(root, device))
+            stack.enter_context(exclusive(root, device, job.get("wait_ready", 0)))
             if platform == "ios" and job.get("transport") != "shared-wda":
                 stack.enter_context(exclusive(root, f"wda:{job['port']}"))
             if job.get("manage_virtual"):
@@ -306,10 +323,18 @@ def parallel(jobs, workers, folder, root):
     return result
 
 
-def run_shared(device):
+def run_shared(device, seconds=0):
     from ios import shared_runner
 
     runner = shared_runner(device)
+    if seconds:
+        # Probe the broker lease without running any child. Release before the
+        # broker acquires it. Losing the race is BLOCKED, never a second run.
+        try:
+            with runner.with_name("exclusive").open("rb") as handle:
+                acquire(handle, seconds, "Timed out waiting for shared WDA")
+        except FileNotFoundError:
+            pass  # A first-time broker creates the lease itself.
     # The broker holds a single exclusive lease for the entire child process.
     command = [str(runner), "run", sys.executable, "-B", str(Path(__file__).resolve()), *sys.argv[1:]]
     env = dict(os.environ, PMT_SHARED_CHILD="1")
@@ -335,6 +360,8 @@ def main():
         sub.add_argument("--app")
         sub.add_argument("--check-connection", action="store_true",
                          help="Verify wireless Android or shared WDA without launching an app")
+        sub.add_argument("--wait-ready", type=int, default=0, metavar="SECONDS",
+                         help="Wait up to 300 seconds for a physical device lease")
         sub.add_argument("--port", type=int, default=8100, help="Local WDA port")
         sub.add_argument("--explore", action="store_true", help="Interactive JSON lines on one device")
         sub.add_argument("--plan", help="Reviewed JSON. Omit for inspection.")
@@ -399,8 +426,12 @@ def main():
                            shared=shared, wireless=wireless, manage_virtual=args.manage_virtual)
             job["check_connection"] = args.check_connection
             job["explore"] = args.explore
+            if not 0 <= args.wait_ready <= 300 or (args.wait_ready and not (shared or wireless or raw["usb"])):
+                parser.error("--wait-ready requires hardware and 0–300 whole seconds")
             if shared and os.environ.get("PMT_SHARED_CHILD") != "1":
-                return run_shared(job["device"])
+                return run_shared(job["device"], args.wait_ready)
+            if not shared:
+                job["wait_ready"] = args.wait_ready
         for target in jobs if args.platform == "parallel" else [job]:
             target["include_plan_text"] = args.include_plan_text
             target["include_ui_text"] = args.include_ui_text
